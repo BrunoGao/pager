@@ -2,6 +2,7 @@ from fastapi import FastAPI, HTTPException, Depends, UploadFile, File, status, R
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Boolean, Text, JSON, func
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session
@@ -379,7 +380,7 @@ class SplitResponse(BaseModel):
     error: Optional[str] = None
 
 # FastAPI应用
-app = FastAPI(title="WordMaster Pro API", version="1.0.0")
+app = FastAPI(title="WordMaster Pro API", version="1.0.0", description="智能学习管理系统API")
 
 # CORS中间件
 app.add_middleware(
@@ -389,6 +390,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# 静态文件服务 - 提供图片访问
+app.mount("/images", StaticFiles(directory="uploads/images"), name="images")
 
 # 依赖
 def get_db():

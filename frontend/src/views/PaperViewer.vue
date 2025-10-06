@@ -255,8 +255,23 @@
                 <div class="question-content">
                   <div class="question-text">{{ question.question_content }}</div>
                   
+                  <!-- 题目图片 -->
+                  <div v-if="question.images && question.images.length > 0" class="question-images">
+                    <div v-for="image in question.images" :key="image.filename" class="image-container">
+                      <img 
+                        :src="getImageUrl(image.path)" 
+                        :alt="`题目${question.question_content.substring(0, 20)}的图片`"
+                        class="question-image"
+                        @error="onImageError"
+                      />
+                      <div class="image-info">
+                        <small>{{ image.width }}×{{ image.height }} {{ image.format }}</small>
+                      </div>
+                    </div>
+                  </div>
+
                   <!-- 选择题选项 -->
-                  <div v-if="question.question_type === 'choice' && question.options" class="choice-options-display">
+                  <div v-if="(question.question_type === 'choice' || question.question_type === 'single_choice' || question.question_type === 'multiple_choice') && question.options" class="choice-options-display">
                     <div v-for="(option, key) in question.options" :key="key" class="option-item">
                       <strong>{{ key }}.</strong> {{ option }}
                     </div>
@@ -318,7 +333,7 @@ import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 import { ArrowLeft, Download, Document, Search, Collection, Edit, Delete, Plus, Scissor } from '@element-plus/icons-vue'
 import api from '../services/api'
 import { useAuthStore } from '../stores/auth'
-import { buildFileUrl } from '../config'
+import { buildFileUrl, getConfig } from '../config'
 
 const router = useRouter()
 const route = useRoute()
@@ -420,9 +435,14 @@ const getFileType = (filename) => {
 const getQuestionTypeLabel = (type) => {
   const labels = {
     choice: '选择题',
+    single_choice: '选择题',
+    multiple_choice: '多选题',
     fill_blank: '填空题',
     calculation: '计算题',
-    essay: '问答题'
+    essay: '问答题',
+    solve: '解答题',
+    true_false: '判断题',
+    subjective: '主观题'
   }
   return labels[type] || type
 }
@@ -430,15 +450,34 @@ const getQuestionTypeLabel = (type) => {
 const getQuestionTypeColor = (type) => {
   const colors = {
     choice: 'primary',
+    single_choice: 'primary',
+    multiple_choice: 'primary',
     fill_blank: 'success',
     calculation: 'warning',
-    essay: 'info'
+    essay: 'info',
+    solve: 'warning',
+    true_false: 'success',
+    subjective: 'info'
   }
   return colors[type] || 'info'
 }
 
 const formatDate = (dateStr) => {
   return new Date(dateStr).toLocaleString('zh-CN')
+}
+
+const getImageUrl = (imagePath) => {
+  // 构建图片URL，使用配置系统
+  const config = getConfig()
+  // 图片静态文件不需要/api前缀
+  const baseUrl = config.FILE_BASE_URL.replace('/api', '') || 'http://192.168.1.83:8888'
+  return `${baseUrl}/${imagePath}`
+}
+
+const onImageError = (event) => {
+  console.error('图片加载失败:', event.target.src)
+  // 可以设置默认图片或隐藏图片
+  event.target.style.display = 'none'
 }
 
 const saveQuestion = async () => {
@@ -797,6 +836,50 @@ onMounted(() => {
   font-size: 1.1em;
   line-height: 1.6;
   margin-bottom: 10px;
+}
+
+.question-images {
+  margin: 15px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 15px;
+}
+
+.image-container {
+  position: relative;
+  max-width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.question-image {
+  max-width: 100%;
+  max-height: 400px;
+  width: auto;
+  height: auto;
+  display: block;
+  border-radius: 8px;
+  transition: transform 0.3s ease;
+}
+
+.question-image:hover {
+  transform: scale(1.05);
+  cursor: pointer;
+}
+
+.image-info {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+  color: white;
+  padding: 8px;
+  font-size: 12px;
+  text-align: center;
 }
 
 .choice-options-display {

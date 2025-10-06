@@ -9,12 +9,14 @@ from typing import Dict, List
 from pdf_exam_parser_enhanced import PDFExamParserEnhanced
 from pdf_exam_parser_fixed import PDFExamParserFixed
 from pdf_splitter_improved import PDFSplitterImproved
+from pdf_image_extractor import PDFImageExtractor
 
 class PDFSplitterHybrid:
     def __init__(self):
         self.text_parser = PDFExamParserEnhanced()
         self.fixed_parser = PDFExamParserFixed()
         self.ocr_parser = PDFSplitterImproved()
+        self.image_extractor = PDFImageExtractor()
 
     def has_extractable_text(self, pdf_path: str) -> bool:
         """
@@ -120,6 +122,21 @@ class PDFSplitterHybrid:
                         # 尝试修复空选项
                         result = self.fix_empty_options(pdf_path, result)
                         result["stats"]["method"] = "enhanced_text_parsing_with_fix"
+                    else:
+                        result["stats"]["method"] = "enhanced_text_parsing"
+                    
+                    # 提取并关联图片 - 始终执行
+                    print("🖼️ 开始提取PDF图片...")
+                    try:
+                        updated_questions, extracted_images = self.image_extractor.extract_and_associate(
+                            pdf_path, result["questions"]
+                        )
+                        result["questions"] = updated_questions
+                        result["stats"]["images_extracted"] = len(extracted_images)
+                        print(f"✅ 图片提取完成: {len(extracted_images)}张图片")
+                    except Exception as e:
+                        print(f"⚠️ 图片提取失败: {e}")
+                        result["stats"]["images_extracted"] = 0
                     
                     return result
                 else:
