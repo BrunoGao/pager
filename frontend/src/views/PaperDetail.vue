@@ -19,6 +19,9 @@
             <el-button @click="showExtractDialog = true" icon="DocumentAdd" type="warning">
               提取错题
             </el-button>
+            <el-button @click="splitPaper" icon="Scissor" type="info" :loading="splitting">
+              拆分题目
+            </el-button>
           </div>
         </div>
       </el-header>
@@ -244,8 +247,8 @@
 <script setup>
 import { ref, reactive, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { ArrowLeft, Download, DocumentAdd, Reading } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
+import { ArrowLeft, Download, DocumentAdd, Reading, Scissor } from '@element-plus/icons-vue'
 import api from '../services/api'
 import { buildFileUrl } from '../config'
 
@@ -258,6 +261,7 @@ const mistakes = ref([])
 const loading = ref(false)
 const extracting = ref(false)
 const showExtractDialog = ref(false)
+const splitting = ref(false)
 
 const extractForm = reactive({
   page: 1,
@@ -450,6 +454,40 @@ const submitExtract = async () => {
     ElMessage.error('提取失败：' + (error.response?.data?.detail || error.message))
   } finally {
     extracting.value = false
+  }
+}
+
+// 拆分试卷为题目
+const splitPaper = async () => {
+  try {
+    await ElMessageBox.confirm(
+      '拆分试卷将自动识别并分割题目，此过程可能需要几分钟，确定要继续吗？',
+      '确认拆分',
+      {
+        confirmButtonText: '确定拆分',
+        cancelButtonText: '取消',
+        type: 'warning',
+      }
+    )
+    
+    splitting.value = true
+    const response = await api.post(`/papers/${paperId.value}/split`)
+    
+    if (response.data.success) {
+      ElNotification.success({
+        title: '拆分成功',
+        message: `成功识别 ${response.data.stats.total_questions} 道题目`,
+        duration: 3000
+      })
+    } else {
+      ElMessage.error(`拆分失败: ${response.data.error}`)
+    }
+  } catch (error) {
+    if (error !== 'cancel') {
+      ElMessage.error('拆分失败：' + (error.response?.data?.detail || error.message))
+    }
+  } finally {
+    splitting.value = false
   }
 }
 

@@ -1,7 +1,8 @@
 from fastapi import FastAPI, HTTPException, Depends, UploadFile, File, status, Request
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Boolean, Text, JSON
+from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Boolean, Text, JSON, func
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session
 from pydantic import BaseModel
@@ -13,6 +14,10 @@ from datetime import datetime, timedelta, date
 import json
 import io
 import csv
+import shutil
+import tempfile
+import uuid
+from pdf_splitter_hybrid import PDFSplitterHybrid as PDFSplitter
 import uvicorn
 import uuid
 import os
@@ -143,6 +148,14 @@ class Question(Base):
     explanation = Column(Text, nullable=True)  # 解析
     image_key = Column(String, nullable=True)  # 题目图片
     tags = Column(JSON, nullable=True)  # 标签数组
+    # 拆题功能相关字段
+    page_spans = Column(JSON, nullable=True)  # 页面位置信息 [{"page":1,"bbox":[x,y,w,h]}]
+    source_text = Column(Text, nullable=True)  # OCR原始文本
+    images = Column(JSON, nullable=True)  # 题目中的图片信息 [{"page":1,"bbox":[...],"key":"..."}]
+    formula = Column(JSON, nullable=True)  # 公式信息 [{"latex":"...","bbox":[...]}]
+    score = Column(Integer, nullable=True)  # 分值
+    question_number = Column(String, nullable=True)  # 题号 (1, 2, 3 等)
+    auto_extracted = Column(Boolean, default=False)  # 是否自动提取
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -342,6 +355,28 @@ class QuestionCollectionResponse(BaseModel):
     
     class Config:
         from_attributes = True
+
+# 拆题相关模型
+class SplitRequest(BaseModel):
+    paper_id: int
+
+class SplitQuestionResult(BaseModel):
+    number: str
+    type: str
+    text: str
+    options: Optional[dict] = None
+    bbox: List[int]
+    page: int
+    confidence: float
+    image_filename: Optional[str] = None
+
+class SplitResponse(BaseModel):
+    success: bool
+    paper_id: int
+    total_questions: int
+    questions: List[SplitQuestionResult]
+    stats: dict
+    error: Optional[str] = None
 
 # FastAPI应用
 app = FastAPI(title="WordMaster Pro API", version="1.0.0")
@@ -1476,6 +1511,142 @@ async def serve_uploaded_file(
         )
     else:
         raise HTTPException(status_code=404, detail="File not found")
+
+# PDF拆题API
+@app.post("/api/papers/{paper_id}/split", response_model=SplitResponse)
+async def split_paper(
+    paper_id: int, 
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    拆解试卷PDF，自动提取题目
+    """
+    # 检查试卷是否存在
+    paper = db.query(Paper).filter(
+        Paper.id == paper_id,
+        Paper.user_id == current_user.id
+    ).first()
+    
+    if not paper:
+        raise HTTPException(status_code=404, detail="试卷不存在")
+        
+    # 检查文件是否存在
+    file_path = paper.file_key
+    if not file_path or not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="试卷文件不存在")
+        
+    try:
+        # 创建PDF拆分器
+        splitter = PDFSplitter()
+        
+        # 创建临时目录存储处理结果
+        temp_dir = tempfile.mkdtemp()
+        
+        try:
+            # 处理PDF
+            result = splitter.process_pdf(file_path, temp_dir)
+            
+            if not result['success']:
+                return SplitResponse(
+                    success=False,
+                    paper_id=paper_id,
+                    total_questions=0,
+                    questions=[],
+                    stats={},
+                    error=result.get('error', '未知错误')
+                )
+                
+            questions = result['questions']
+            stats = result['stats']
+            
+            # 保存提取的题目到数据库
+            saved_questions = []
+            for i, question_data in enumerate(questions):
+                # 移动题目图片到uploads目录
+                image_key = None
+                if question_data.get('image_path') and os.path.exists(question_data['image_path']):
+                    # 生成新的文件名
+                    file_extension = os.path.splitext(question_data['image_filename'])[1]
+                    new_filename = f"{uuid.uuid4()}{file_extension}"
+                    dest_dir = os.path.join("uploads", str(current_user.id))
+                    os.makedirs(dest_dir, exist_ok=True)
+                    dest_path = os.path.join(dest_dir, new_filename)
+                    
+                    try:
+                        shutil.copy2(question_data['image_path'], dest_path)
+                        image_key = dest_path
+                    except Exception as e:
+                        print(f"移动题目图片失败: {e}")
+                
+                # 创建题目记录
+                db_question = Question(
+                    user_id=current_user.id,
+                    paper_id=paper_id,
+                    question_type=question_data.get('type', 'unknown'),
+                    subject=paper.subject,
+                    grade=paper.grade,
+                    knowledge_points=[],  # 后续可以通过AI分析填充
+                    difficulty=3,  # 默认难度
+                    question_content=question_data.get('text', ''),
+                    options=question_data.get('options'),
+                    correct_answer='',  # 需要手动填写或AI识别
+                    explanation=None,
+                    image_key=image_key,
+                    # 拆题相关字段
+                    page_spans=question_data.get('page_spans', [{'page': question_data.get('page', 1), 'bbox': question_data.get('bbox', [])}]),
+                    source_text=question_data.get('text', ''),
+                    images=[{
+                        'page': question_data.get('page', 1),
+                        'bbox': question_data.get('bbox', []),
+                        'key': image_key
+                    }] if image_key else [],
+                    formula=[],  # 后续可以添加公式识别
+                    score=None,  # 需要手动填写
+                    question_number=question_data.get('number', str(i+1)),
+                    auto_extracted=True
+                )
+                
+                db.add(db_question)
+                
+                # 构建返回数据
+                saved_questions.append(SplitQuestionResult(
+                    number=question_data.get('number', str(i+1)),
+                    type=question_data.get('type', 'unknown'),
+                    text=question_data.get('text', ''),
+                    options=question_data.get('options'),
+                    bbox=question_data.get('bbox', []),
+                    page=question_data.get('page', 1),
+                    confidence=question_data.get('confidence', 0.0),
+                    image_filename=new_filename if image_key else None
+                ))
+                
+            # 提交数据库更改
+            db.commit()
+            
+            return SplitResponse(
+                success=True,
+                paper_id=paper_id,
+                total_questions=len(saved_questions),
+                questions=saved_questions,
+                stats=stats
+            )
+            
+        finally:
+            # 清理临时目录
+            if os.path.exists(temp_dir):
+                shutil.rmtree(temp_dir)
+                
+    except Exception as e:
+        db.rollback()
+        return SplitResponse(
+            success=False,
+            paper_id=paper_id,
+            total_questions=0,
+            questions=[],
+            stats={},
+            error=f"处理失败: {str(e)}"
+        )
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8888)

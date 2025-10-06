@@ -10,6 +10,9 @@
             <h1>{{ paper?.title || '加载中...' }}</h1>
           </div>
           <div class="header-actions" v-if="paper">
+            <el-button @click="splitPaper" icon="Scissor" type="info" :loading="splitting">
+              拆分题目
+            </el-button>
             <el-button @click="showQuestionBank = true" icon="Collection" type="primary">
               题库管理
             </el-button>
@@ -311,8 +314,8 @@
 <script setup>
 import { ref, reactive, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Download, Document, Search, Collection, Edit, Delete, Plus } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
+import { ArrowLeft, Download, Document, Search, Collection, Edit, Delete, Plus, Scissor } from '@element-plus/icons-vue'
 import api from '../services/api'
 import { useAuthStore } from '../stores/auth'
 import { buildFileUrl } from '../config'
@@ -326,6 +329,7 @@ const paper = ref(null)
 const questions = ref([])
 const loading = ref(false)
 const saving = ref(false)
+const splitting = ref(false)
 const addQuestionMode = ref(false)
 const showQuestionBank = ref(false)
 const activeTab = ref('mybank')
@@ -498,6 +502,42 @@ const deleteQuestion = async (questionId) => {
     if (error !== 'cancel') {
       ElMessage.error('删除失败')
     }
+  }
+}
+
+// 拆分试卷为题目
+const splitPaper = async () => {
+  try {
+    await ElMessageBox.confirm(
+      '拆分试卷将自动识别并分割题目，此过程可能需要几分钟，确定要继续吗？',
+      '确认拆分',
+      {
+        confirmButtonText: '确定拆分',
+        cancelButtonText: '取消',
+        type: 'warning',
+      }
+    )
+    
+    splitting.value = true
+    const response = await api.post(`/papers/${paperId.value}/split`, {}, { timeout: 300000 })
+    
+    if (response.data.success) {
+      ElNotification.success({
+        title: '拆分成功',
+        message: `成功识别 ${response.data.stats.total_questions} 道题目`,
+        duration: 3000
+      })
+      // 刷新题目列表
+      fetchQuestions()
+    } else {
+      ElMessage.error(`拆分失败: ${response.data.error}`)
+    }
+  } catch (error) {
+    if (error !== 'cancel') {
+      ElMessage.error('拆分失败：' + (error.response?.data?.detail || error.message))
+    }
+  } finally {
+    splitting.value = false
   }
 }
 
