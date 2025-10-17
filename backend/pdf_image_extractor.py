@@ -127,35 +127,123 @@ class PDFImageExtractor:
     def associate_images_with_questions(self, images: List[Dict], questions: List[Dict]) -> List[Dict]:
         """
         将图片与题目关联
-        基于页面位置和题目范围进行智能匹配
+        基于页面位置和题目边界框进行智能匹配
         """
         print(f"🔗 开始关联图片与题目: {len(images)}张图片, {len(questions)}道题目")
-        
-        # 为题目添加图片信息
-        for question in questions:
-            question_images = []
-            question_page = question.get("page", 1)
-            
-            # 查找同一页面的图片
-            page_images = [img for img in images if img["page"] == question_page]
-            
-            for image in page_images:
-                # 简单策略：同一页面的图片都关联到题目
-                # 更复杂的策略可以基于位置、内容等进一步判断
-                question_images.append({
-                    "filename": image["filename"],
-                    "path": image["relative_path"],
-                    "width": image["width"],
-                    "height": image["height"],
-                    "format": image["format"]
-                })
-            
-            question["images"] = question_images
-            
-            if question_images:
-                print(f"📝 题目{question.get('number', '?')}关联了{len(question_images)}张图片")
-        
+
+        # 用于跟踪已分配的图片
+        used_images = set()
+
+        # 按页码组织题目
+        questions_by_page = {}
+        for i, question in enumerate(questions):
+            page = question.get("page", 1)
+            if page not in questions_by_page:
+                questions_by_page[page] = []
+            questions_by_page[page].append((i, question))
+
+        # 为每页进行图片关联
+        for page_num, page_questions in questions_by_page.items():
+            # 获取当前页的图片
+            page_images = [img for img in images if img["page"] == page_num]
+
+            if not page_images:
+                continue
+
+            # 按图片在页面中的垂直位置排序（从上到下）
+            page_images_sorted = sorted(page_images, key=lambda x: min(rect["y0"] for rect in x["rects"]) if x["rects"] else 0)
+
+            # 为每个题目进行图片分配
+            for question_idx, question in page_questions:
+                question_images = []
+
+                # 获取题目的边界框信息
+                question_bbox = self._get_question_bbox(question)
+
+                # 遍历页面中的图片，寻找合适的匹配
+                for img_idx, image in enumerate(page_images_sorted):
+                    img_filename = image["filename"]
+
+                    # 跳过已分配的图片
+                    if img_filename in used_images:
+                        continue
+
+                    # 检查图片是否适合当前题目
+                    if self._should_associate_image(question, image, question_bbox):
+                        question_images.append({
+                            "filename": image["filename"],
+                            "path": image["relative_path"],
+                            "width": image["width"],
+                            "height": image["height"],
+                            "format": image["format"]
+                        })
+
+                        used_images.add(img_filename)
+                        print(f"📝 题目{question.get('number', '?')}关联图片: {img_filename}")
+                        break  # 每个题目最多关联一张图片，除非明确需要多张
+
+                question["images"] = question_images
+
+                if not question_images:
+                    print(f"📝 题目{question.get('number', '?')}未关联图片")
+
         return questions
+
+    def _get_question_bbox(self, question: Dict) -> Dict:
+        """
+        获取题目的边界框信息
+        """
+        # 尝试从不同字段获取边界框
+        bbox = question.get("bbox")
+        if bbox and isinstance(bbox, dict):
+            return bbox
+
+        # 尝试从page_spans获取
+        page_spans = question.get("page_spans")
+        if page_spans and len(page_spans) > 0:
+            span = page_spans[0]
+            if isinstance(span, dict) and "bbox" in span:
+                return span["bbox"]
+
+        # 默认边界框（整个页面）
+        return {"x0": 0, "y0": 0, "x1": 1000, "y1": 1000}
+
+    def _should_associate_image(self, question: Dict, image: Dict, question_bbox: Dict) -> bool:
+        """
+        判断图片是否应该关联到当前题目
+        """
+        # 策略1: 基于几何位置匹配
+        if image.get("rects"):
+            for rect in image["rects"]:
+                # 检查图片是否在题目的合理范围内
+                # 考虑页面布局和图片通常的放置位置
+                img_center_y = (rect["y0"] + rect["y1"]) / 2
+                question_center_y = (question_bbox.get("y0", 0) + question_bbox.get("y1", 1000)) / 2
+
+                # 如果图片中心在题目中心的合理范围内（上下200点）
+                if abs(img_center_y - question_center_y) < 200:
+                    return True
+
+                # 如果图片在题目下方（通常图片紧跟题目）
+                if rect["y0"] > question_bbox.get("y1", 0) and rect["y0"] - question_bbox.get("y1", 0) < 300:
+                    return True
+
+        # 策略2: 基于题目内容判断
+        question_text = question.get("text", "").lower()
+        question_type = question.get("type", "")
+
+        # 选择题通常较少有图片
+        if question_type in ["single_choice", "multiple_choice"]:
+            # 只有明确提到图形时才关联图片
+            if any(keyword in question_text for keyword in ["如图", "下图", "图形", "图像", "坐标", "函数图像"]):
+                return True
+
+        # 解答题、证明题等更可能有图片
+        elif question_type in ["essay", "calculation", "proof"]:
+            return True
+
+        # 默认不关联（更保守的策略）
+        return False
 
     def extract_and_associate(self, pdf_path: str, questions: List[Dict]) -> Tuple[List[Dict], List[Dict]]:
         """

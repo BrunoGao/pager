@@ -332,6 +332,7 @@ class QuestionResponse(BaseModel):
     correct_answer: str
     explanation: Optional[str]
     image_key: Optional[str]
+    images: Optional[List[dict]]  # 题目关联的图片信息
     tags: Optional[List[str]]
     created_at: datetime
     
@@ -379,8 +380,14 @@ class SplitResponse(BaseModel):
     stats: dict
     error: Optional[str] = None
 
+# 导入图片API路由
+from api_images import router as images_router
+
 # FastAPI应用
-app = FastAPI(title="WordMaster Pro API", version="1.0.0", description="智能学习管理系统API")
+app = FastAPI(title="学习助手 Pro API", version="1.0.0", description="智能试卷管理与学习跟踪系统API")
+
+# 注册图片API路由
+app.include_router(images_router)
 
 # CORS中间件
 app.add_middleware(
@@ -1287,6 +1294,7 @@ async def get_questions(
         correct_answer=q.correct_answer,
         explanation=q.explanation,
         image_key=q.image_key,
+        images=q.images,
         tags=q.tags,
         created_at=q.created_at
     ) for q in questions]
@@ -1320,6 +1328,7 @@ async def get_question(
         correct_answer=question.correct_answer,
         explanation=question.explanation,
         image_key=question.image_key,
+        images=question.images,
         tags=question.tags,
         created_at=question.created_at
     )
@@ -1567,22 +1576,32 @@ async def split_paper(
             # 保存提取的题目到数据库
             saved_questions = []
             for i, question_data in enumerate(questions):
-                # 移动题目图片到uploads目录
+                # 从question_data中获取已关联的图片信息
+                question_images = question_data.get('images', [])
+
+                # 如果没有图片但有image_path，移动图片到uploads目录
                 image_key = None
-                if question_data.get('image_path') and os.path.exists(question_data['image_path']):
+                if not question_images and question_data.get('image_path') and os.path.exists(question_data['image_path']):
                     # 生成新的文件名
                     file_extension = os.path.splitext(question_data['image_filename'])[1]
                     new_filename = f"{uuid.uuid4()}{file_extension}"
                     dest_dir = os.path.join("uploads", str(current_user.id))
                     os.makedirs(dest_dir, exist_ok=True)
                     dest_path = os.path.join(dest_dir, new_filename)
-                    
+
                     try:
                         shutil.copy2(question_data['image_path'], dest_path)
                         image_key = dest_path
+
+                        # 创建图片对象
+                        question_images = [{
+                            'page': question_data.get('page', 1),
+                            'bbox': question_data.get('bbox', []),
+                            'key': os.path.basename(dest_path)  # 只保存文件名
+                        }]
                     except Exception as e:
                         print(f"移动题目图片失败: {e}")
-                
+
                 # 创建题目记录
                 db_question = Question(
                     user_id=current_user.id,
@@ -1600,11 +1619,7 @@ async def split_paper(
                     # 拆题相关字段
                     page_spans=question_data.get('page_spans', [{'page': question_data.get('page', 1), 'bbox': question_data.get('bbox', [])}]),
                     source_text=question_data.get('text', ''),
-                    images=[{
-                        'page': question_data.get('page', 1),
-                        'bbox': question_data.get('bbox', []),
-                        'key': image_key
-                    }] if image_key else [],
+                    images=question_images,  # 使用从PDFSplitterHybrid获取的图片信息
                     formula=[],  # 后续可以添加公式识别
                     score=None,  # 需要手动填写
                     question_number=question_data.get('number', str(i+1)),
