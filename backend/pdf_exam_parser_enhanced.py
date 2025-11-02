@@ -28,8 +28,10 @@ class PDFExamParserEnhanced:
         # 大题分区正则
         self.heading_pattern = re.compile(r"^\s*[（(]?\s*([一二三四五六七八九十]{1,3})\s*[、.)]\s*(\S*题)")
         
-        # 题号正则
-        self.question_start_pattern = re.compile(r"^\s*(?:第\s*)?([0-9]{1,3}|[一二三四五六七八九十]{1,3})\s*[.)]")
+        # 题号正则 - 支持更多题号格式
+        self.question_start_pattern = re.compile(r"^\s*(?:第\s*)?([0-9]{1,3}|[一二三四五六七八九十]{1,3})\s*[.)．、]")
+        # 补充题号正则 - 用于检测可能遗漏的题号格式
+        self.supplementary_question_pattern = re.compile(r"(?<!\d)([0-9]{1,2})(?=\s*[.)．、])")
         
         # 选项正则
         self.option_label = r"([A-H])\s*[\.．、\)）]"
@@ -315,7 +317,7 @@ class PDFExamParserEnhanced:
 
     def split_questions(self, lines: List[Dict]) -> List[Dict]:
         """
-        拆分题目
+        拆分题目 - 改进算法以处理丢失题目问题
         """
         questions = []
         current_section = None
@@ -333,6 +335,13 @@ class PDFExamParserEnhanced:
             # 提取题号
             match = self.question_start_pattern.search(first_line)
             question_number = match.group(1) if match else None
+            
+            # 如果没找到题号，尝试从题干中提取
+            if not question_number:
+                # 使用补充正则尝试提取数字题号
+                supplementary_match = self.supplementary_question_pattern.search(question_text)
+                if supplementary_match:
+                    question_number = supplementary_match.group(1)
             
             # 判断是否为选择题
             prefer_choice = bool(current_section and "选择" in current_section)
@@ -377,7 +386,7 @@ class PDFExamParserEnhanced:
                 print(f"📚 发现分区: {current_section}")
                 continue
             
-            # 检测题号
+            # 检测题号 - 优先使用主正则
             question_match = self.question_start_pattern.match(text)
             if question_match:
                 flush_current_question()
@@ -385,7 +394,28 @@ class PDFExamParserEnhanced:
                 start_page = line["page"]
                 print(f"📝 发现题目: {question_match.group(1)}")
             else:
-                if buffer:
+                # 尝试检测可能遗漏的题号（在行内）
+                supplementary_match = self.supplementary_question_pattern.search(text)
+                if supplementary_match and len(buffer) == 0:  # 只对空缓冲区检查
+                    # 检查这是否是一个真正的题号而非其他数字
+                    potential_qnum = supplementary_match.group(1)
+                    # 检查数字后是否有选项模式或问题内容
+                    text_after_number = text[supplementary_match.end():].strip()
+                    has_options_pattern = any(opt in text_after_number for opt in ["A", "B", "C", "D", "解：", "解:", "答：", "答:"])
+                    # 或者检查数字前面是否有"题目"字眼
+                    has_question_prefix = "题" in text[:supplementary_match.start()].strip()
+                    
+                    if has_options_pattern or has_question_prefix:
+                        flush_current_question()
+                        buffer = [line]
+                        start_page = line["page"]
+                        print(f"📝 发现补充题目: {potential_qnum}")
+                    else:
+                        # 如果在缓冲区内，继续添加到缓冲区
+                        if buffer:
+                            buffer.append(line)
+                # 如果不是题号行，但缓冲区非空，则添加到缓冲区
+                elif buffer:
                     buffer.append(line)
                 # 跳过序言等内容
         
@@ -396,7 +426,7 @@ class PDFExamParserEnhanced:
         valid_questions = []
         for question in questions:
             # 去除题号前缀，检查是否有实际内容
-            content = re.sub(r"^\s*(\d+|[一二三四五六七八九十]+)\s*[.)]\s*", "", question["stem"] or "").strip()
+            content = re.sub(r"^\s*(\d+|[一二三四五六七八九十]+)\s*[.)．、]\s*", "", question["stem"] or "").strip()
             if content:
                 valid_questions.append(question)
         

@@ -19,25 +19,32 @@ import shutil
 import tempfile
 import uuid
 from pdf_splitter_hybrid import PDFSplitterHybrid as PDFSplitter
+from pdf_exam_parser_enhanced_v2 import PDFExamParserEnhancedV2
+from pdf_image_extractor import PDFImageExtractor
+from utils.question_formatter import QuestionFormatter
 import uvicorn
 import uuid
 import os
 import logging
+from dotenv import load_dotenv
+
+# 加载环境变量
+load_dotenv()
 
 # 配置日志
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# 从环境变量读取配置
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/wordmaster")
+SECRET_KEY = os.getenv("SECRET_KEY", "your-super-secret-and-secure-key-change-me")
+ALGORITHM = os.getenv("ALGORITHM", "HS256")
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
+
 # 数据库配置
-SQLALCHEMY_DATABASE_URL = "sqlite:///./wordmaster.db"
-engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
+engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
-
-# JWT配置
-SECRET_KEY = "your-secret-key-change-in-production"
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
 # 数据库模型
 class User(Base):
@@ -333,6 +340,7 @@ class QuestionResponse(BaseModel):
     explanation: Optional[str]
     image_key: Optional[str]
     images: Optional[List[dict]]  # 题目关联的图片信息
+    question_number: Optional[str] = None  # 添加题号字段，设为可选且有默认值
     tags: Optional[List[str]]
     created_at: datetime
     
@@ -1551,16 +1559,21 @@ async def split_paper(
         
     try:
         # 创建PDF拆分器
-        splitter = PDFSplitter()
-        
-        # 创建临时目录存储处理结果
-        temp_dir = tempfile.mkdtemp()
-        
+        # 使用V2增强解析器
+        parser = PDFExamParserEnhancedV2()
+
+        # 创建临时目录（如果需要的话）
+        temp_dir = tempfile.mkdtemp(prefix="pdf_split_")
+
         try:
             # 处理PDF
-            result = splitter.process_pdf(file_path, temp_dir)
-            
+            logger.info(f"开始处理PDF: {file_path}")
+            result = parser.process_pdf(file_path)
+
+            logger.info(f"PDF处理结果: {result}")
+
             if not result['success']:
+                logger.error(f"PDF解析失败: {result.get('error')}")
                 return SplitResponse(
                     success=False,
                     paper_id=paper_id,
@@ -1569,10 +1582,42 @@ async def split_paper(
                     stats={},
                     error=result.get('error', '未知错误')
                 )
-                
+
             questions = result['questions']
             stats = result['stats']
-            
+
+            logger.info(f"解析到题目数量: {len(questions)}")
+
+            # 提取图片并与题目关联
+            image_extractor = PDFImageExtractor()
+            extracted_images = image_extractor.extract_images_from_pdf(file_path)
+            logger.info(f"提取到图片数量: {len(extracted_images)}")
+
+            # 将图片关联到题目（基于页面位置）
+            for img_info in extracted_images:
+                img_page = img_info.get('page', 1)
+                logger.info(f"处理图片: 页面{img_page}, 路径{img_info.get('path', 'unknown')}")
+                # 找到同一页面的题目，将图片关联到最近的题目
+                for i, question in enumerate(questions):
+                    q_page = question.get('page', 1)
+                    logger.info(f"检查题目{question.get('number')}: 页面{q_page}")
+                    if q_page == img_page:
+                        if 'images' not in question:
+                            question['images'] = []
+                        question['images'].append(img_info)
+                        logger.info(f"✅ 图片关联到题目{question.get('number')} (页面{img_page})")
+                        break  # 每张图片只关联一个题目
+                else:
+                    logger.warning(f"⚠️ 无法关联图片到页面{img_page}的题目")
+
+            # 清理该试卷的现有题目，避免重复累加
+            existing_questions = db.query(Question).filter(Question.paper_id == paper_id).all()
+            if existing_questions:
+                logger.info(f"清理现有题目：删除 {len(existing_questions)} 道旧题目")
+                for q in existing_questions:
+                    db.delete(q)
+                db.commit()
+
             # 保存提取的题目到数据库
             saved_questions = []
             for i, question_data in enumerate(questions):
@@ -1622,15 +1667,19 @@ async def split_paper(
                     images=question_images,  # 使用从PDFSplitterHybrid获取的图片信息
                     formula=[],  # 后续可以添加公式识别
                     score=None,  # 需要手动填写
-                    question_number=question_data.get('number', str(i+1)),
+                    question_number=str(question_data.get('number', i+1)),
                     auto_extracted=True
                 )
                 
                 db.add(db_question)
                 
+                # 调试信息
+                q_number = str(question_data.get('number', i+1))
+                logger.info(f"保存题目: number='{q_number}', type='{question_data.get('type')}'")
+
                 # 构建返回数据
                 saved_questions.append(SplitQuestionResult(
-                    number=question_data.get('number', str(i+1)),
+                    number=q_number,
                     type=question_data.get('type', 'unknown'),
                     text=question_data.get('text', ''),
                     options=question_data.get('options'),
@@ -1666,6 +1715,312 @@ async def split_paper(
             stats={},
             error=f"处理失败: {str(e)}"
         )
+
+# 新增API端点：导出格式化的题目数据
+@app.get("/api/papers/{paper_id}/export/json")
+async def export_paper_questions_json(
+    paper_id: int,
+    current_user: User = Depends(get_current_user),
+    include_validation: bool = True,
+    include_statistics: bool = True
+):
+    """
+    导出试卷的格式化JSON数据
+
+    Args:
+        paper_id: 试卷ID
+        include_validation: 是否包含验证信息
+        include_statistics: 是否包含统计信息
+
+    Returns:
+        格式化的JSON数据
+    """
+    try:
+        # 获取试卷信息
+        paper = db.query(Paper).filter(
+            Paper.id == paper_id,
+            Paper.user_id == current_user.id
+        ).first()
+
+        if not paper:
+            raise HTTPException(status_code=404, detail="试卷不存在")
+
+        # 获取题目列表
+        questions = db.query(Question).filter(
+            Question.paper_id == paper_id,
+            Question.user_id == current_user.id
+        ).all()
+
+        if not questions:
+            return {
+                "success": True,
+                "data": {
+                    "paper_info": {
+                        "id": paper.id,
+                        "title": paper.title,
+                        "subject": paper.subject,
+                        "grade": paper.grade,
+                        "exam_type": paper.exam_type,
+                        "exam_date": paper.exam_date.isoformat() if paper.exam_date else None,
+                        "total_score": paper.total_score,
+                        "created_at": paper.created_at.isoformat()
+                    },
+                    "questions": [],
+                    "statistics": {
+                        "total_questions": 0,
+                        "message": "该试卷暂无题目数据"
+                    }
+                }
+            }
+
+        # 转换为字典格式
+        questions_data = []
+        for q in questions:
+            question_dict = {
+                "id": q.id,
+                "question_type": q.question_type,
+                "subject": q.subject,
+                "grade": q.grade,
+                "chapter": q.chapter,
+                "difficulty": q.difficulty,
+                "question_content": q.question_content,
+                "options": q.options,
+                "correct_answer": q.correct_answer,
+                "explanation": q.explanation,
+                "image_key": q.image_key,
+                "knowledge_points": q.knowledge_points,
+                "score": q.score,
+                "question_number": q.question_number,
+                "auto_extracted": q.auto_extracted,
+                "images": q.images,
+                "page_spans": q.page_spans,
+                "source_text": q.source_text,
+                "created_at": q.created_at,
+                "updated_at": q.updated_at
+            }
+            questions_data.append(question_dict)
+
+        # 使用格式化器
+        formatter = QuestionFormatter()
+
+        # 构建完整数据结构
+        raw_data = {
+            "paper_id": paper.id,
+            "title": paper.title,
+            "subject": paper.subject,
+            "grade": paper.grade,
+            "questions": questions_data
+        }
+
+        # 格式化数据
+        formatted_data = formatter.format_paper_questions(raw_data)
+
+        # 移除不需要的验证和统计信息
+        if not include_validation:
+            for question in formatted_data["questions"]:
+                question.pop("validation", None)
+
+        if not include_statistics:
+            formatted_data.pop("statistics", None)
+
+        return {
+            "success": True,
+            "data": formatted_data
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"导出JSON失败: {e}")
+        raise HTTPException(status_code=500, detail=f"导出失败: {str(e)}")
+
+# 新增API端点：获取格式化的单个题目
+@app.get("/api/questions/{question_id}/format")
+async def get_formatted_question(
+    question_id: int,
+    current_user: User = Depends(get_current_user)
+):
+    """获取格式化的单个题目数据"""
+    try:
+        # 获取题目
+        question = db.query(Question).filter(
+            Question.id == question_id,
+            Question.user_id == current_user.id
+        ).first()
+
+        if not question:
+            raise HTTPException(status_code=404, detail="题目不存在")
+
+        # 获取关联的试卷信息
+        paper = None
+        if question.paper_id:
+            paper = db.query(Paper).filter(
+                Paper.id == question.paper_id
+            ).first()
+
+        paper_info = None
+        if paper:
+            paper_info = {
+                "id": paper.id,
+                "title": paper.title,
+                "subject": paper.subject,
+                "grade": paper.grade
+            }
+
+        # 转换为字典格式
+        question_dict = {
+            "id": question.id,
+            "question_type": question.question_type,
+            "subject": question.subject,
+            "grade": question.grade,
+            "chapter": question.chapter,
+            "difficulty": question.difficulty,
+            "question_content": question.question_content,
+            "options": question.options,
+            "correct_answer": question.correct_answer,
+            "explanation": question.explanation,
+            "image_key": question.image_key,
+            "knowledge_points": question.knowledge_points,
+            "score": question.score,
+            "question_number": question.question_number,
+            "auto_extracted": question.auto_extracted,
+            "images": question.images,
+            "page_spans": question.page_spans,
+            "source_text": question.source_text,
+            "created_at": question.created_at,
+            "updated_at": question.updated_at,
+            "view_count": 0,  # 可以添加访问统计
+            "attempt_count": 0,
+            "correct_count": 0
+        }
+
+        # 格式化
+        formatter = QuestionFormatter()
+        formatted_question = formatter.format_question(question_dict, paper_info)
+
+        return {
+            "success": True,
+            "data": formatted_question
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"获取格式化题目失败: {e}")
+        raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}")
+
+# 新增API端点：批量导出题目数据
+@app.post("/api/questions/batch/export")
+async def batch_export_questions(
+    request: dict,
+    current_user: User = Depends(get_current_user)
+):
+    """
+    批量导出题目数据
+
+    Request body:
+    {
+        "question_ids": [1, 2, 3],
+        "format": "json",
+        "include_validation": true,
+        "include_statistics": true
+    }
+    """
+    try:
+        question_ids = request.get("question_ids", [])
+        include_validation = request.get("include_validation", True)
+        include_statistics = request.get("include_statistics", True)
+
+        if not question_ids:
+            raise HTTPException(status_code=400, detail="请提供题目ID列表")
+
+        # 获取题目列表
+        questions = db.query(Question).filter(
+            Question.id.in_(question_ids),
+            Question.user_id == current_user.id
+        ).all()
+
+        if not questions:
+            return {
+                "success": True,
+                "data": {
+                    "questions": [],
+                    "statistics": {"total_questions": 0}
+                }
+            }
+
+        # 转换为字典格式
+        questions_data = []
+        for q in questions:
+            question_dict = {
+                "id": q.id,
+                "question_type": q.question_type,
+                "subject": q.subject,
+                "grade": q.grade,
+                "chapter": q.chapter,
+                "difficulty": q.difficulty,
+                "question_content": q.question_content,
+                "options": q.options,
+                "correct_answer": q.correct_answer,
+                "explanation": q.explanation,
+                "image_key": q.image_key,
+                "knowledge_points": q.knowledge_points,
+                "score": q.score,
+                "question_number": q.question_number,
+                "auto_extracted": q.auto_extracted,
+                "images": q.images,
+                "page_spans": q.page_spans,
+                "source_text": q.source_text,
+                "created_at": q.created_at,
+                "updated_at": q.updated_at
+            }
+            questions_data.append(question_dict)
+
+        # 使用格式化器
+        formatter = QuestionFormatter()
+        formatted_questions = []
+
+        for question_dict in questions_data:
+            formatted = formatter.format_question(question_dict)
+            if not include_validation:
+                formatted.pop("validation", None)
+            formatted_questions.append(formatted)
+
+        # 计算统计信息
+        stats = {}
+        if include_statistics:
+            raw_data = {
+                "paper_id": None,
+                "title": "批量导出",
+                "subject": "混合",
+                "grade": "",
+                "questions": questions_data
+            }
+            stats = formatter.format_paper_questions(raw_data)["statistics"]
+
+        return {
+            "success": True,
+            "data": {
+                "questions": formatted_questions,
+                "statistics": stats,
+                "export_info": {
+                    "exported_at": datetime.now().isoformat(),
+                    "total_questions": len(formatted_questions),
+                    "requested_ids": question_ids,
+                    "found_ids": [q.id for q in questions]
+                }
+            }
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"批量导出失败: {e}")
+        raise HTTPException(status_code=500, detail=f"批量导出失败: {str(e)}")
+
+# 挂载静态文件服务
+app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+app.mount("/api/uploads", StaticFiles(directory="uploads"), name="api-uploads")
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8888)

@@ -7,6 +7,7 @@ import os
 import time
 from typing import Dict, List
 from pdf_exam_parser_enhanced import PDFExamParserEnhanced
+from pdf_exam_parser_enhanced_v2 import PDFExamParserEnhancedV2
 from pdf_exam_parser_fixed import PDFExamParserFixed
 from pdf_splitter_improved import PDFSplitterImproved
 from pdf_image_extractor import PDFImageExtractor
@@ -14,6 +15,7 @@ from pdf_image_extractor import PDFImageExtractor
 class PDFSplitterHybrid:
     def __init__(self):
         self.text_parser = PDFExamParserEnhanced()
+        self.enhanced_parser_v2 = PDFExamParserEnhancedV2()  # 新增V2解析器
         self.fixed_parser = PDFExamParserFixed()
         self.ocr_parser = PDFSplitterImproved()
         self.image_extractor = PDFImageExtractor()
@@ -100,30 +102,47 @@ class PDFSplitterHybrid:
             has_text = self.has_extractable_text(pdf_path)
             
             if has_text:
-                print("✅ 检测到文本层，使用增强文本解析")
-                result = self.text_parser.process_pdf(pdf_path)
-                
-                # 验证文本解析结果质量
-                if (result.get("success") and 
-                    result.get("questions_found", 0) > 0):
+                print("✅ 检测到文本层，优先使用V2增强解析器")
+                result = self.enhanced_parser_v2.process_pdf(pdf_path)
+
+                # 验证V2解析结果质量
+                if (result.get("success") and
+                    result.get("stats", {}).get("total_questions", 0) > 0):
+
+                    print(f"🎉 V2增强解析成功: {result['stats']['total_questions']}道题")
+                    result["stats"]["method"] = "enhanced_v2_parsing"
+
+                    # 如果V2解析结果不理想，回退到原解析器
+                    if result["stats"]["total_questions"] < 2:
+                        print("⚠️ V2解析题目数量较少，回退到原增强解析器")
+                        fallback_result = self.text_parser.process_pdf(pdf_path)
+                        if fallback_result.get("success") and fallback_result.get("questions_found", 0) > result["stats"]["total_questions"]:
+                            result = fallback_result
+                            result["stats"]["method"] = "enhanced_text_fallback"
+                            print(f"🔄 回退成功: {result['questions_found']}道题")
                     
-                    print(f"🎉 增强文本层解析成功: {result['questions_found']}道题")
-                    result["stats"]["method"] = "enhanced_text_parsing"
-                    
-                    # 检查选择题选项是否有数学符号问题
+                    # 标准化数据格式
+                    if "questions" in result and "stats" in result:
+                        # V2解析器已经有标准格式
+                        questions_count = result["stats"]["total_questions"]
+                    else:
+                        # 旧格式需要适配
+                        result["questions"] = result.get("questions", [])
+                        questions_count = len(result["questions"])
+                        result["stats"] = {"total_questions": questions_count, "method": "enhanced_text_parsing"}
+
+                    # 检查选择题选项是否有问题
                     choice_questions = [q for q in result.get("questions", []) if q.get("type") == "single_choice"]
                     has_empty_options = any(
                         any(opt.strip() == "" for opt in (q.get("options", {}).values()))
                         for q in choice_questions
                     )
-                    
+
                     if has_empty_options:
                         print("⚠️ 检测到选择题选项有空值，尝试选项修复")
                         # 尝试修复空选项
                         result = self.fix_empty_options(pdf_path, result)
-                        result["stats"]["method"] = "enhanced_text_parsing_with_fix"
-                    else:
-                        result["stats"]["method"] = "enhanced_text_parsing"
+                        result["stats"]["method"] = result["stats"]["method"] + "_with_fix"
                     
                     # 提取并关联图片 - 始终执行
                     print("🖼️ 开始提取PDF图片...")

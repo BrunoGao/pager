@@ -201,7 +201,24 @@
           <el-card class="glass-effect questions-list-card" style="margin-top: 20px;">
             <template #header>
               <div class="card-header">
-                <h2>📋 试卷题目 ({{ questions.length }})</h2>
+                <div class="header-left">
+                  <h2>📋 试卷题目 ({{ questions.length }})</h2>
+                  <!-- 题号快速导航 -->
+                  <div class="question-nav">
+                    <div class="nav-label">快速导航:</div>
+                    <div class="nav-numbers">
+                      <a 
+                        v-for="question in questions" 
+                        :key="question.id" 
+                        :href="'#question-' + getQuestionNumber(question)" 
+                        class="nav-number"
+                        @click="scrollToQuestion(question)"
+                      >
+                        {{ getQuestionNumber(question) }}
+                      </a>
+                    </div>
+                  </div>
+                </div>
                 <div class="search-controls">
                   <el-input
                     v-model="searchQuery"
@@ -231,107 +248,36 @@
               <p>暂无题目，点击"添加题目"开始提取</p>
             </div>
 
-            <div v-else class="questions-list">
-              <div 
-                class="question-item" 
-                v-for="question in filteredQuestions" 
-                :key="question.id"
-              >
-                <div class="question-header">
-                  <div class="question-meta">
-                    <el-tag :type="getQuestionTypeColor(question.question_type)">
-                      {{ getQuestionTypeLabel(question.question_type) }}
-                    </el-tag>
-                    <span class="difficulty">
-                      难度: {{ '★'.repeat(question.difficulty) }}
-                    </span>
-                  </div>
-                  <div class="question-actions">
-                    <el-button @click="editQuestion(question)" size="small" icon="Edit">编辑</el-button>
-                    <el-button @click="deleteQuestion(question.id)" size="small" type="danger" icon="Delete">删除</el-button>
-                  </div>
-                </div>
+            <div v-else class="questions-list-enhanced">
+              <!-- 题目导航 -->
+              <div class="navigation-sidebar">
+                <QuestionNavigation
+                  :questions="filteredQuestions"
+                  :current-question-id="currentQuestionId"
+                  :answered-questions="answeredQuestions"
+                  :wrong-questions="wrongQuestions"
+                  :flagged-questions="flaggedQuestions"
+                  :time-spent="timeSpent"
+                  @navigate="onNavigateToQuestion"
+                  @expand-all="expandAllAnswers"
+                  @collapse-all="collapseAllAnswers"
+                  @reset-progress="resetProgress"
+                />
+              </div>
 
-                <div class="question-content">
-                  <!-- 学而思风格的题目卡片 -->
-                  <div class="xueersi-question-card">
-                    <!-- 题目头部：编号 + 分值 -->
-                    <div class="xueersi-header">
-                      <div class="xueersi-number">
-                        <div class="number-circle">{{ getQuestionNumber(question) }}</div>
-                      </div>
-                      <div class="xueersi-score">
-                        <span class="score-badge">{{ extractScore(question) }}</span>
-                      </div>
-                    </div>
-
-                    <!-- 题目内容区域 -->
-                    <div class="xueersi-content">
-                      <div class="xueersi-text" v-html="formatQuestionTextXueersi(question.question_content)"></div>
-
-                      <!-- 题目图片 -->
-                      <div v-if="question.images && question.images.length > 0" class="xueersi-images">
-                        <div v-for="(image, index) in question.images" :key="getImageKey(image, index)" class="xueersi-image-container">
-                          <img
-                            :src="getImageUrl(image, question.id, index)"
-                            :alt="`题目${question.id || index + 1}的图片`"
-                            class="xueersi-image"
-                            @error="onImageError"
-                            @click="openImageModal(image)"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- 选项区域 -->
-                    <div v-if="(question.question_type === 'choice' || question.question_type === 'single_choice' || question.question_type === 'multiple_choice') && question.options" class="xueersi-options">
-                      <div
-                        v-for="(option, key) in question.options"
-                        :key="key"
-                        class="xueersi-option"
-                        :class="{ selected: isOptionSelected(question, key) }"
-                        @click="selectOption(question, key)"
-                      >
-                        <div class="option-circle">{{ key }}</div>
-                        <div class="option-text">{{ option }}</div>
-                      </div>
-                    </div>
-
-                    <!-- 答案区域 -->
-                    <div class="xueersi-answer-section">
-                      <div class="xueersi-answer-toggle" @click="toggleAnswer(question.id)">
-                        <span class="toggle-icon">{{ showAnswers[question.id] ? '📖' : '📕' }}</span>
-                        <span class="toggle-text">{{ showAnswers[question.id] ? '收起解析' : '展开解析' }}</span>
-                        <span class="toggle-arrow">{{ showAnswers[question.id] ? '▲' : '▼' }}</span>
-                      </div>
-
-                      <div v-show="showAnswers[question.id]" class="xueersi-answer-content">
-                        <div class="xueersi-answer-item">
-                          <div class="answer-label">【答案】</div>
-                          <div class="answer-text">{{ question.correct_answer }}</div>
-                        </div>
-                        <div v-if="question.explanation" class="xueersi-explanation-item">
-                          <div class="explanation-label">【解析】</div>
-                          <div class="explanation-text">{{ question.explanation }}</div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="question-footer">
-                  <div class="knowledge-points">
-                    <el-tag 
-                      v-for="point in question.knowledge_points" 
-                      :key="point" 
-                      size="small"
-                      type="info"
-                    >
-                      {{ point }}
-                    </el-tag>
-                  </div>
-                  <span class="created-time">{{ formatDate(question.created_at) }}</span>
-                </div>
+              <!-- 题目列表 -->
+              <div class="questions-content">
+                <EnhancedQuestionCard
+                  v-for="(question, index) in filteredQuestions"
+                  :key="question.id"
+                  :question="question"
+                  :index="(index + 1).toString()"
+                  :show-answer-initially="false"
+                  @edit="onEditQuestion"
+                  @delete="onDeleteQuestion"
+                  @favorite="onFavoriteQuestion"
+                  @report-error="onReportError"
+                />
               </div>
             </div>
           </el-card>
@@ -360,13 +306,16 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 import { ArrowLeft, Download, Document, Search, Collection, Edit, Delete, Plus, Scissor } from '@element-plus/icons-vue'
 import api from '../services/api'
 import { useAuthStore } from '../stores/auth'
 import { buildFileUrl, appConfig } from '../config'
+import EnhancedQuestionCard from '../components/EnhancedQuestionCard.vue'
+import QuestionNavigation from '../components/QuestionNavigation.vue'
+import { formatQuestionText, detectQuestionType } from '../utils/mathRenderer'
 
 const router = useRouter()
 const route = useRoute()
@@ -387,6 +336,14 @@ const searchQuery = ref('')
 const filterDifficulty = ref('')
 const showAnswers = ref({}) // 控制答案显示状态
 const selectedOptions = ref({}) // 选中选项状态
+
+// 新增响应式数据
+const currentQuestionId = ref(null)
+const answeredQuestions = ref([])
+const wrongQuestions = ref([])
+const flaggedQuestions = ref([])
+const timeSpent = ref(0)
+const startTime = ref(Date.now())
 
 const newQuestion = reactive({
   question_type: 'choice',
@@ -798,49 +755,22 @@ const selectOption = (question, optionKey) => {
   }
 }
 
-const formatQuestionText = (text) => {
-  if (!text) return ''
-
-  let formatted = text
-
-  // 1. 先处理题目开头部分（在第一个子题之前）
-  formatted = formatted.replace(/^([^()]+?)(?=\(\d+\))/, (match, prefix) => {
-    return `<div class="question-prefix">${prefix.trim()}</div>`
-  })
-
-  // 2. 处理坐标点格式 A(0,1), B(2,0) → A(0, 1), B(2, 0)
-  formatted = formatted.replace(/([A-Z])\(([^)]+)\)/g, (match, letter, coords) => {
-    const formattedCoords = coords.replace(/,/g, ', ')
-    return `<span class="coordinate">${letter}(${formattedCoords})</span>`
-  })
-
-  // 3. 处理数学符号 △ABC, ∠ABC 等
-  formatted = formatted.replace(/[△∠⊙⊥∥∠∝∞∑∏∫√±×÷][A-Z]+/g, (match) => {
-    return `<span class="math-symbol">${match}</span>`
-  })
-
-  // 4. 处理分数形式 (1/2), (3/4) 等
-  formatted = formatted.replace(/\((\d+)\/(\d+)\)/g, '<span class="math-symbol">$1/$2</span>')
-
-  // 5. 处理子题 (1), (2), (3) → 换行并缩进
-  formatted = formatted.replace(/\((\d+)\)([^()]*?)(?=\(\d+\)|$)/g, (match, num, content) => {
-    // 清理内容，处理标点符号
-    content = content.trim()
-      .replace(/；/g, '；<br>')  // 分号后换行
-      .replace(/，(?=[^，]*[。；？])/, '，<br>')  // 在某些逗号后换行
-      .replace(/\.\s*(?=[^。]*\(\d+\))/, '。<br>')  // 句号后如果有子题就换行
-
-    return `<div class="sub-question"><span class="question-number">(${num})</span>${content}</div>`
-  })
-
-  // 6. 处理题目前缀的特殊格式（如分值等）
-  formatted = formatted.replace(/(\d+\.?\d*\s*分)/g, '<span class="score-text">$1</span>')
-
-  // 7. 处理特殊的数学术语
-  formatted = formatted.replace(/(直角坐标系|对称|面积|坐标)/g, '<span class="math-term">$1</span>')
-
-  return formatted
+const scrollToQuestion = (question) => {
+  // 延迟滚动以确保页面已更新
+  setTimeout(() => {
+    const element = document.querySelector(`#question-${getQuestionNumber(question)}`)
+    if (element) {
+      element.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      // 添加临时高亮效果
+      element.classList.add('highlighted')
+      setTimeout(() => {
+        element.classList.remove('highlighted')
+      }, 2000)
+    }
+  }, 100)
 }
+
+// formatQuestionText 函数已从 mathRenderer.js 导入
 
 const extractScore = (question) => {
   // 从题目内容中提取分值
@@ -849,41 +779,90 @@ const extractScore = (question) => {
   return scoreMatch ? `${scoreMatch[1]}分` : '未标分'
 }
 
-const formatQuestionTextXueersi = (text) => {
-  if (!text) return ''
+// formatQuestionTextXueersi 函数已移除，使用导入的 formatQuestionText
 
-  let formatted = text
-
-  // 1. 移除分值信息，因为我们在头部显示
-  formatted = formatted.replace(/^\d+\.?\d*\s*分[：:]\s*/, '')
-
-  // 2. 处理数学符号 - 使用更专业的格式
-  formatted = formatted.replace(/[△∠⊙⊥∥∠∝∞∑∏∫√±×÷][A-Z]+/g, (match) => {
-    return `<span class="xueersi-math">${match}</span>`
-  })
-
-  // 3. 处理坐标点 - 学而思风格
-  formatted = formatted.replace(/([A-Z])([A-Z]?\(([^)]+)\))/g, (match, firstLetter, rest, coords) => {
-    const formattedCoords = coords.replace(/,/g, ', ')
-    return `<span class="xueersi-coordinate">${firstLetter}${rest.includes('(') ? rest : `(${formattedCoords})`}</span>`
-  })
-
-  // 4. 处理子题 - 更清晰的分隔
-  formatted = formatted.replace(/\((\d+)\)([^()]*?)(?=\(\d+\)|$)/g, (match, num, content) => {
-    return `<div class="xueersi-subquestion">
-      <div class="subquestion-number">(${num})</div>
-      <div class="subquestion-content">${content.trim()}</div>
-    </div>`
-  })
-
-  // 5. 处理分数
-  formatted = formatted.replace(/(\d+)\/(\d+)/g, '<span class="xueersi-fraction">$1<span class="fraction-line">/</span>$2</span>')
-
-  // 6. 处理重要的数学术语
-  formatted = formatted.replace(/(直角坐标系|对称|面积|坐标|函数|图像|距离)/g, '<span class="xueersi-term">$1</span>')
-
-  return formatted
+// 新增事件处理方法
+const onNavigateToQuestion = (question) => {
+  currentQuestionId.value = question.id || question.number
+  // 滚动到题目位置
+  const element = document.querySelector(`#question-${getQuestionNumber(question)}`)
+  if (element) {
+    element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    // 添加高亮效果
+    element.classList.add('highlighted')
+    setTimeout(() => {
+      element.classList.remove('highlighted')
+    }, 2000)
+  }
 }
+
+const onEditQuestion = (question) => {
+  ElMessage.info('编辑功能开发中...')
+}
+
+const onDeleteQuestion = async (question) => {
+  try {
+    await ElMessageBox.confirm('确定要删除这个题目吗？', '确认删除', {
+      type: 'warning'
+    })
+
+    await api.delete(`/questions/${question.id}`)
+    ElMessage.success('删除成功')
+    fetchQuestions()
+  } catch (error) {
+    if (error !== 'cancel') {
+      ElMessage.error('删除失败')
+    }
+  }
+}
+
+const onFavoriteQuestion = (question) => {
+  // 添加到收藏逻辑
+  const questionId = question.id || question.number
+  if (!flaggedQuestions.value.some(q => (q.id || q.number) === questionId)) {
+    flaggedQuestions.value.push(question)
+    ElMessage.success('已添加到收藏')
+  } else {
+    // 取消收藏
+    flaggedQuestions.value = flaggedQuestions.value.filter(q => (q.id || q.number) !== questionId)
+    ElMessage.info('已取消收藏')
+  }
+}
+
+const onReportError = (question) => {
+  ElMessage.info('感谢您的反馈，我们会尽快处理')
+}
+
+const expandAllAnswers = () => {
+  questions.value.forEach(question => {
+    const questionId = question.id || question.number
+    showAnswers.value[questionId] = true
+  })
+  ElMessage.success('已展开所有解析')
+}
+
+const collapseAllAnswers = () => {
+  showAnswers.value = {}
+  ElMessage.success('已收起所有解析')
+}
+
+const resetProgress = () => {
+  answeredQuestions.value = []
+  wrongQuestions.value = []
+  flaggedQuestions.value = []
+  selectedOptions.value = {}
+  timeSpent.value = 0
+  startTime.value = Date.now()
+  ElMessage.success('进度已重置')
+}
+
+// 更新用时
+const updateTimeSpent = () => {
+  timeSpent.value = Math.floor((Date.now() - startTime.value) / 1000)
+}
+
+// 定时更新用时
+const timeInterval = setInterval(updateTimeSpent, 1000)
 
 const goBack = () => {
   router.go(-1)
@@ -892,6 +871,15 @@ const goBack = () => {
 onMounted(() => {
   fetchPaper()
   fetchQuestions()
+  // 启动计时器
+  startTime.value = Date.now()
+})
+
+onUnmounted(() => {
+  // 清理计时器
+  if (timeInterval) {
+    clearInterval(timeInterval)
+  }
 })
 </script>
 
@@ -1072,7 +1060,7 @@ onMounted(() => {
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 10px;
   padding: 20px;
-  transition: all 0.3s ease;
+  transition: background-color 0.2s ease;
 }
 
 .question-item:hover {
@@ -1462,6 +1450,98 @@ onMounted(() => {
     margin-right: 0;
     margin-bottom: 5px;
   }
+}
+
+/* 题号锚点导航 */
+.question-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  font-size: 0.9em;
+}
+
+.nav-label {
+  color: rgba(255, 255, 255, 0.8);
+  font-weight: 500;
+}
+
+.nav-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nav-number {
+  display: inline-block;
+  padding: 4px 10px;
+  background: rgba(102, 126, 234, 0.3);
+  color: white;
+  text-decoration: none;
+  border-radius: 15px;
+  font-weight: 500;
+  transition: all 0.3s ease;
+  border: 1px solid rgba(102, 126, 234, 0.5);
+}
+
+.nav-number:hover {
+  background: rgba(102, 126, 234, 0.5);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+}
+
+.question-anchor {
+  color: inherit;
+  text-decoration: none;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.question-anchor:focus {
+  outline: 2px solid #409eff;
+  outline-offset: 2px;
+}
+
+/* 高亮效果 */
+.highlighted {
+  animation: highlight 2s ease;
+}
+
+@keyframes highlight {
+  0% {
+    background-color: rgba(255, 223, 0, 0.3);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+/* 知识点标签 */
+.xueersi-knowledge-points {
+  display: flex;
+  margin-top: 15px;
+  padding: 15px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  border-left: 4px solid #ffc107;
+}
+
+.knowledge-label {
+  font-weight: bold;
+  color: #856404;
+  margin-right: 10px;
+  flex-shrink: 0;
+}
+
+.knowledge-content {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1;
 }
 
 /* 题目主体区域 */
@@ -1985,6 +2065,67 @@ onMounted(() => {
   .error-icon {
     font-size: 1.5em;
     margin-bottom: 6px;
+  }
+}
+
+/* 增强版题目列表样式 */
+.questions-list-enhanced {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.navigation-sidebar {
+  position: sticky;
+  top: 20px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.questions-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* 题目列表头部左侧内容样式 */
+.header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+
+/* 高亮动画 */
+@keyframes highlight-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(52, 152, 219, 0.7);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(52, 152, 219, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(52, 152, 219, 0);
+  }
+}
+
+.highlighted {
+  animation: highlight-pulse 2s;
+  border: 2px solid #3498db !important;
+  border-radius: 8px;
+}
+
+/* 响应式设计 */
+@media (max-width: 1200px) {
+  .questions-list-enhanced {
+    grid-template-columns: 1fr;
+  }
+
+  .navigation-sidebar {
+    position: static;
+    max-height: none;
+    order: -1;
   }
 }
 </style>

@@ -5,22 +5,24 @@
 """
 import sys
 import os
+import bcrypt
+from datetime import datetime
+from sqlalchemy import create_engine, Column, Integer, String, DateTime
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import sessionmaker
+
+# 添加环境变量加载
+import dotenv
+dotenv.load_dotenv()
+
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-import bcrypt
-
-# 数据库配置
-SQLALCHEMY_DATABASE_URL = "sqlite:///./wordmaster.db"
-engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
+# 数据库配置 - 使用与 main.py 相同的配置
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/wordmaster")
+engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 # 导入模型（这里直接定义，避免循环导入）
-from sqlalchemy import Column, Integer, String, DateTime
-from sqlalchemy.ext.declarative import declarative_base
-from datetime import datetime
-
 Base = declarative_base()
 
 class User(Base):
