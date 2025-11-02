@@ -110,7 +110,12 @@ class PDFExamParserEnhancedV2:
 
     def extract_lines_smart(self, pdf_path: str) -> List[Dict]:
         """智能文本行提取 - 改进页眉页脚过滤"""
-        doc = fitz.open(pdf_path)
+        try:
+            doc = fitz.open(pdf_path)
+        except Exception as e:
+            self.log(f"无法打开PDF文件: {pdf_path}, 错误: {str(e)}", "ERROR")
+            return []
+
         lines = []
         all_headers = []
         all_footers = []
@@ -118,66 +123,109 @@ class PDFExamParserEnhancedV2:
         self.log(f"开始处理PDF: {pdf_path}")
         self.log(f"总页数: {len(doc)}")
 
-        # 第一轮：收集页眉页脚候选
-        for page_num, page in enumerate(doc):
-            blocks = page.get_text("blocks")
-            page_height = page.rect.height
+        # First, try the original method with blocks
+        try:
+            # 第一轮：收集页眉页脚候选
+            for page_num in range(len(doc)):
+                page = doc[page_num]
+                blocks = page.get_text("blocks")
+                page_height = page.rect.height
 
-            for block in blocks:
-                x0, y0, x1, y1, text = block[0], block[1], block[2], block[3], block[4]
-                text = self.normalize_text(text)
+                for block in blocks:
+                    # PyMuPDF blocks format: (x0, y0, x1, y1, text, block_no, block_type)
+                    # The text is at index 4
+                    if len(block) >= 5:
+                        x0, y0, x1, y1 = block[0], block[1], block[2], block[3]
+                        text = block[4]
+                        
+                        # Skip non-text blocks
+                        if not isinstance(text, str) or not text.strip():
+                            continue
+                            
+                        text = self.normalize_text(text)
 
-                if not text or len(text) < 3:
+                        if not text or len(text) < 3:
+                            continue
+
+                        # 收集页眉候选（顶部15%）
+                        if y0 <= page_height * 0.15:
+                            all_headers.append(text)
+
+                        # 收集页脚候选（底部10%）
+                        if y1 >= page_height * 0.90:
+                            all_footers.append(text)
+
+            # 分析页眉页脚
+            header_candidates = {text for text, count in Counter(all_headers).items() if count >= 2}
+            footer_candidates = {text for text, count in Counter(all_footers).items() if count >= 2}
+
+            self.log(f"识别页眉: {list(header_candidates)[:5]}")  # Show first 5 only
+            self.log(f"识别页脚: {list(footer_candidates)[:5]}")  # Show first 5 only
+
+            # 第二轮：提取有效文本行
+            for page_num in range(len(doc)):
+                page = doc[page_num]
+                blocks = page.get_text("blocks")
+                page_height = page.rect.height
+
+                for block in blocks:
+                    # PyMuPDF blocks format: (x0, y0, x1, y1, text, block_no, block_type)
+                    if len(block) >= 5:
+                        x0, y0, x1, y1 = block[0], block[1], block[2], block[3]
+                        text = block[4]
+                        
+                        # Skip non-text blocks
+                        if not isinstance(text, str) or not text.strip():
+                            continue
+                            
+                        text = self.normalize_text(text)
+
+                        if not text:
+                            continue
+
+                        # 过滤页眉页脚
+                        is_header = (y0 <= page_height * 0.15 and text in header_candidates)
+                        is_footer = (y1 >= page_height * 0.90 and text in footer_candidates)
+
+                        if is_header:
+                            self.log(f"过滤页眉: {text[:30]}...")
+                            continue
+                        if is_footer:
+                            self.log(f"过滤页脚: {text[:30]}...")
+                            continue
+
+                        # 按行处理 - split the block text into individual lines
+                        for line in text.split('\n'):
+                            line = line.strip()
+                            if line and len(line) > 1:
+                                lines.append({
+                                    "page": page_num + 1,
+                                    "y": y0,
+                                    "x": x0,
+                                    "text": line
+                                })
+
+        except Exception as e:
+            self.log(f"按blocks提取失败: {str(e)}, 尝试按页面提取", "WARNING")
+            # If blocks method fails, try alternative method
+            for page_num in range(len(doc)):
+                page = doc[page_num]
+                try:
+                    # Extract text for the page
+                    text = page.get_text()
+                    if text:
+                        for line_num, line in enumerate(text.split('\n')):
+                            line = self.normalize_text(line)
+                            if line and len(line) > 1:
+                                lines.append({
+                                    "page": page_num + 1,
+                                    "y": line_num * 10,  # Approximate y position
+                                    "x": 0,  # Approximate x position
+                                    "text": line
+                                })
+                except Exception as page_error:
+                    self.log(f"页面 {page_num + 1} 提取失败: {str(page_error)}", "WARNING")
                     continue
-
-                # 收集页眉候选（顶部15%）
-                if y0 <= page_height * 0.15:
-                    all_headers.append(text)
-
-                # 收集页脚候选（底部10%）
-                if y1 >= page_height * 0.90:
-                    all_footers.append(text)
-
-        # 分析页眉页脚
-        header_candidates = {text for text, count in Counter(all_headers).items() if count >= 2}
-        footer_candidates = {text for text, count in Counter(all_footers).items() if count >= 2}
-
-        self.log(f"识别页眉: {header_candidates}")
-        self.log(f"识别页脚: {footer_candidates}")
-
-        # 第二轮：提取有效文本行
-        for page_num, page in enumerate(doc):
-            blocks = page.get_text("blocks")
-            page_height = page.rect.height
-
-            for block in blocks:
-                x0, y0, x1, y1, text = block[0], block[1], block[2], block[3], block[4]
-                text = self.normalize_text(text)
-
-                if not text:
-                    continue
-
-                # 过滤页眉页脚
-                is_header = (y0 <= page_height * 0.15 and text in header_candidates)
-                is_footer = (y1 >= page_height * 0.90 and text in footer_candidates)
-
-                if is_header:
-                    self.log(f"过滤页眉: {text}")
-                    continue
-                if is_footer:
-                    self.log(f"过滤页脚: {text}")
-                    continue
-
-                # 按行处理
-                for line in text.split('\n'):
-                    line = line.strip()
-                    if line and len(line) > 1:
-                        lines.append({
-                            "page": page_num + 1,
-                            "y": y0,
-                            "x": x0,
-                            "text": line
-                        })
 
         doc.close()
 
@@ -330,12 +378,48 @@ class PDFExamParserEnhancedV2:
         self.log("=" * 50)
         self.log("开始增强版PDF解析")
 
+        # Check if PDF file exists and is accessible
+        if not pdf_path:
+            return {"success": False, "error": "PDF路径为空"}
+
+        if not os.path.exists(pdf_path):
+            return {"success": False, "error": f"PDF文件不存在: {pdf_path}"}
+
+        if not os.path.isfile(pdf_path):
+            return {"success": False, "error": f"路径不是文件: {pdf_path}"}
+
         try:
             # 1. 提取文本行
             lines = self.extract_lines_smart(pdf_path)
 
             if not lines:
-                return {"success": False, "error": "无法提取PDF文本"}
+                # Try one more method - extracting as plain text
+                self.log("尝试备用提取方法...")
+                try:
+                    doc = fitz.open(pdf_path)
+                    for page_num in range(len(doc)):
+                        page = doc[page_num]
+                        page_text = page.get_text()
+                        if page_text.strip():
+                            # Split page text into lines
+                            for line_num, line_text in enumerate(page_text.split('\n')):
+                                line_text = self.normalize_text(line_text.strip())
+                                if line_text and len(line_text) > 1:
+                                    lines.append({
+                                        "page": page_num + 1,
+                                        "y": line_num * 10,  # Approximate position
+                                        "x": 0,
+                                        "text": line_text
+                                    })
+                    doc.close()
+                    
+                    if lines:
+                        self.log(f"备用方法成功提取 {len(lines)} 行文本")
+                    else:
+                        return {"success": False, "error": "PDF内容为空或无法读取文本"}
+                except Exception as backup_error:
+                    self.log(f"备用方法失败: {str(backup_error)}", "ERROR")
+                    return {"success": False, "error": "无法提取PDF文本"}
 
             # 2. 提取原始文本用于题号补全
             original_text = "\n".join([line["text"] for line in lines])

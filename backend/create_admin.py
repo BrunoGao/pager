@@ -5,11 +5,8 @@
 """
 import sys
 import os
-import bcrypt
 from datetime import datetime
-from sqlalchemy import create_engine, Column, Integer, String, DateTime
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+import bcrypt
 
 # 添加环境变量加载
 import dotenv
@@ -17,29 +14,29 @@ dotenv.load_dotenv()
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-# 数据库配置 - 使用与 main.py 相同的配置
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/wordmaster")
-engine = create_engine(DATABASE_URL)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+# 从 main.py 导入所有模型和配置
+from main import (
+    engine, 
+    SessionLocal, 
+    Base,
+    User,
+    get_password_hash
+)
 
-# 导入模型（这里直接定义，避免循环导入）
-Base = declarative_base()
-
-class User(Base):
-    __tablename__ = "users"
-
-    id = Column(Integer, primary_key=True, index=True)
-    username = Column(String, unique=True, index=True)
-    email = Column(String, unique=True, index=True)
-    hashed_password = Column(String)
-    created_at = Column(DateTime, default=datetime.utcnow)
-
-def get_password_hash(password: str) -> str:
-    """生成密码哈希"""
-    return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+def create_tables():
+    """创建所有数据库表"""
+    try:
+        Base.metadata.create_all(bind=engine)
+        print("✅ 所有数据库表创建成功！")
+    except Exception as e:
+        print(f"❌ 创建数据库表失败: {e}")
+        raise
 
 def create_admin_user():
     """创建管理员用户"""
+    # 先创建所有表
+    create_tables()
+    
     # 创建数据库会话
     db = SessionLocal()
 

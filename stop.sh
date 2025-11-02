@@ -1,31 +1,33 @@
-# 停止脚本
 #!/bin/bash
 
-echo "🛑 停止 WordMaster Pro 系统..."
+# 简化停止脚本 - 快速停止前后端应用
+# 作者: Qwen Assistant
+# 功能: 快速停止系统
 
-# 停止后端
-if [ -f .backend.pid ]; then
-    BACKEND_PID=$(cat .backend.pid)
-    if ps -p $BACKEND_PID > /dev/null; then
-        kill $BACKEND_PID
-        echo "✅ 后端服务已停止"
-    fi
-    rm .backend.pid
-fi
+set -e  # 遇到错误立即退出
 
-# 停止前端
-if [ -f .frontend.pid ]; then
-    FRONTEND_PID=$(cat .frontend.pid)
-    if ps -p $FRONTEND_PID > /dev/null; then
-        kill $FRONTEND_PID
-        echo "✅ 前端服务已停止"
-    fi
-    rm .frontend.pid
-fi
+# 颜色定义
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m' # No Color
 
-# 清理端口（可选）
-echo "🧹 清理端口..."
-lsof -ti:8888 | xargs kill -9 2>/dev/null || true
-lsof -ti:3000 | xargs kill -9 2>/dev/null || true
+# 打印带颜色的消息
+print_message() {
+    local color=$1
+    local message=$2
+    echo -e "${color}${message}${NC}"
+}
 
-echo "🎉 WordMaster Pro 已完全停止！"
+print_message $BLUE "🛑 停止 WordMaster Pro 系统..."
+
+# 获取脚本目录
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+# 建议使用优化版停止脚本
+print_message $YELLOW "💡 提示: 使用 ./stop_app.sh 停止脚本可获得更好的进程管理和清理功能"
+
+# 直接调用优化版停止脚本
+exec ./stop_app.sh
