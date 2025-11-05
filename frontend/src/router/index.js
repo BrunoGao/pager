@@ -2,14 +2,12 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import Login from '../views/Login.vue'
 import Register from '../views/Register.vue'
-import Learning from '../views/Learning.vue'
 import Statistics from '../views/Statistics.vue'
-import WordManagement from '../views/WordManagement.vue'
-import MainDashboard from '../views/MainDashboard.vue'
-import SubjectPapers from '../views/SubjectPapers.vue'
-import PaperDetail from '../views/PaperDetail.vue'
+import MainDashboard from '../views/DashboardEnhanced.vue'
+import SubjectPapers from '../views/PaperManagementEnhanced.vue'
+import PaperDetail from '../views/PaperDetailEnhanced.vue'
 import PaperViewer from '../views/PaperViewer.vue'
-import MistakeReview from '../views/MistakeReview.vue'
+import MistakeReview from '../views/ReviewEnhanced.vue'
 
 const routes = [
   {
@@ -53,27 +51,9 @@ const routes = [
     meta: { requiresAuth: true }
   },
   {
-    path: '/words',
-    name: 'WordLearning',
-    component: Learning,
-    meta: { requiresAuth: true }
-  },
-  {
-    path: '/learning',
-    name: 'Learning',
-    component: Learning,
-    meta: { requiresAuth: true }
-  },
-  {
     path: '/statistics',
     name: 'Statistics',
     component: Statistics,
-    meta: { requiresAuth: true }
-  },
-  {
-    path: '/word-management',
-    name: 'WordManagement',
-    component: WordManagement,
     meta: { requiresAuth: true }
   },
   {

@@ -1,0 +1,21 @@
+INFO:     Started server process [61028]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8888 (Press CTRL+C to quit)
+INFO:     127.0.0.1:54462 - "GET /docs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54501 - "GET /api/papers?limit=50&subject=math HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54519 - "GET /api/papers?limit=50&subject=math HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54527 - "GET /api/papers?limit=50&subject=math HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54531 - "GET /api/dashboard HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54542 - "GET /api/dashboard HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54576 - "GET /api/papers?limit=50&subject=math HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54680 - "GET /api/papers?limit=50&subject=math HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54686 - "GET /api/papers?limit=50&subject=math HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65058 - "GET /api/papers?limit=50&subject=math HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:60764 - "POST /api/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60772 - "GET /api/dashboard HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61103 - "GET /api/dashboard HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [61028]

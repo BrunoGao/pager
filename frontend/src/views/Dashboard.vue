@@ -4,7 +4,7 @@
       <!-- 导航栏 -->
       <el-header class="header glass-effect">
         <div class="header-content">
-          <h1>🧠 WordMaster Pro</h1>
+          <h1>🧠 试卷大师</h1>
           <el-menu 
             :default-active="$route.name" 
             mode="horizontal" 
@@ -14,9 +14,7 @@
             active-text-color="#00f2fe"
           >
             <el-menu-item index="Dashboard">📊 仪表盘</el-menu-item>
-            <el-menu-item index="Learning">🎯 学习</el-menu-item>
             <el-menu-item index="Statistics">📈 统计</el-menu-item>
-            <el-menu-item index="WordManagement">📚 词库</el-menu-item>
           </el-menu>
           <el-button @click="logout" type="danger" plain>退出登录</el-button>
         </div>
@@ -29,20 +27,20 @@
           <el-row :gutter="20" style="margin-bottom: 20px;">
             <el-col :span="6">
               <div class="stats-card">
-                <h3>{{ stats.total_words }}</h3>
-                <p>总词汇量</p>
+                <h3>{{ stats.papers_count }}</h3>
+                <p>试卷总数</p>
               </div>
             </el-col>
             <el-col :span="6">
               <div class="stats-card">
-                <h3>{{ stats.due_today }}</h3>
-                <p>今日待复习</p>
+                <h3>{{ stats.mistakes_count }}</h3>
+                <p>错题总数</p>
               </div>
             </el-col>
             <el-col :span="6">
               <div class="stats-card">
                 <h3>{{ stats.completed_today }}</h3>
-                <p>今日已完成</p>
+                <p>今日完成</p>
               </div>
             </el-col>
             <el-col :span="6">
@@ -65,24 +63,16 @@
                     type="primary" 
                     size="large" 
                     @click="startLearning"
-                    :disabled="stats.due_today === 0"
                     class="btn-gradient"
                   >
-                    开始学习 ({{ stats.due_today }} 个单词)
+                    开始学习
                   </el-button>
                   <el-button 
                     size="large" 
-                    @click="quickReview"
+                    @click="startReview"
                     class="btn-gradient"
                   >
-                    快速复习 (3分钟)
-                  </el-button>
-                  <el-button 
-                    size="large" 
-                    @click="reviewLeechWords"
-                    class="btn-gradient"
-                  >
-                    顽固词汇专练
+                    开始复习
                   </el-button>
                 </div>
               </el-card>
@@ -193,35 +183,21 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '../stores/auth'
-import { useWordStore } from '../stores/word'
 import api from '../services/api'
 
 const router = useRouter()
 const authStore = useAuthStore()
-const wordStore = useWordStore()
 
 const stats = ref({
-  total_words: 0,
-  due_today: 0,
+  papers_count: 0,
+  mistakes_count: 0,
   completed_today: 0,
   accuracy_rate: 0,
   streak_days: 1
 })
 
-const recentWords = ref([])
-const showAddWordDialog = ref(false)
-const addingWord = ref(false)
-
-const newWord = reactive({
-  word: '',
-  meaning: '',
-  example: '',
-  level: 'middle_school'
-})
-
 const todayProgress = computed(() => {
-  if (stats.value.due_today === 0) return 100
-  return Math.round((stats.value.completed_today / (stats.value.due_today + stats.value.completed_today)) * 100)
+  return Math.round((stats.value.completed_today / (stats.value.papers_count || 1)) * 100)
 })
 
 const progressColor = computed(() => {
@@ -232,70 +208,19 @@ const progressColor = computed(() => {
 
 const fetchStats = async () => {
   try {
-    const response = await api.get('/stats')
+    const response = await api.get('/dashboard')
     stats.value = response.data
   } catch (error) {
     ElMessage.error('获取统计信息失败')
   }
 }
 
-const fetchRecentWords = async () => {
-  try {
-    const response = await wordStore.fetchWords()
-    recentWords.value = response.slice(-5).reverse()
-  } catch (error) {
-    ElMessage.error('获取单词列表失败')
-  }
-}
-
 const startLearning = () => {
-  router.push('/learning')
+  router.push('/subjects/math')
 }
 
-const quickReview = () => {
-  router.push('/learning?mode=quick')
-}
-
-const reviewLeechWords = () => {
-  router.push('/learning?mode=leech')
-}
-
-const handleImport = async (file) => {
-  try {
-    await wordStore.importWords(file)
-    ElMessage.success('导入成功')
-    fetchStats()
-    fetchRecentWords()
-  } catch (error) {
-    ElMessage.error(error.message)
-  }
-  return false // 阻止自动上传
-}
-
-const addWord = async () => {
-  if (!newWord.word || !newWord.meaning) {
-    ElMessage.error('请填写单词和中文意思')
-    return
-  }
-  
-  addingWord.value = true
-  try {
-    await wordStore.createWord(newWord)
-    ElMessage.success('添加成功')
-    showAddWordDialog.value = false
-    Object.assign(newWord, {
-      word: '',
-      meaning: '',
-      example: '',
-      level: 'middle_school'
-    })
-    fetchStats()
-    fetchRecentWords()
-  } catch (error) {
-    ElMessage.error('添加失败')
-  } finally {
-    addingWord.value = false
-  }
+const startReview = () => {
+  router.push('/review')
 }
 
 const logout = () => {
@@ -305,7 +230,6 @@ const logout = () => {
 
 onMounted(() => {
   fetchStats()
-  fetchRecentWords()
 })
 </script>
 
