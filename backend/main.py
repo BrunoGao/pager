@@ -22,6 +22,7 @@ from pdf_splitter_hybrid import PDFSplitterHybrid as PDFSplitter
 from pdf_exam_parser_enhanced_v2 import PDFExamParserEnhancedV2
 from pdf_image_extractor import PDFImageExtractor
 from utils.question_formatter import QuestionFormatter
+from claude_exam_parser import ClaudeExamParser
 import uvicorn
 import uuid
 import os
@@ -1533,34 +1534,113 @@ async def serve_uploaded_file(
     else:
         raise HTTPException(status_code=404, detail="File not found")
 
-# PDF拆题API
+# PDF拆题API - 使用 Claude Sonnet 4.5 智能解析
 @app.post("/api/papers/{paper_id}/split", response_model=SplitResponse)
 async def split_paper(
-    paper_id: int, 
+    paper_id: int,
+    use_claude: bool = True,  # 默认使用 Claude 解析
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
     拆解试卷PDF，自动提取题目
+
+    Args:
+        paper_id: 试卷ID
+        use_claude: 是否使用 Claude Sonnet 4.5 智能解析（默认 True）
+
+    Returns:
+        解析结果，包含题目列表和统计信息
     """
     # 检查试卷是否存在
     paper = db.query(Paper).filter(
         Paper.id == paper_id,
         Paper.user_id == current_user.id
     ).first()
-    
+
     if not paper:
         raise HTTPException(status_code=404, detail="试卷不存在")
-        
+
     # 检查文件是否存在
     file_path = paper.file_key
     if not file_path or not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="试卷文件不存在")
-        
+
     try:
-        # 创建PDF拆分器
-        # 使用V2增强解析器
-        parser = PDFExamParserEnhancedV2()
+        if use_claude:
+            # 使用 Claude Sonnet 4.5 智能解析器
+            logger.info(f"使用 Claude Sonnet 4.5 解析试卷: {file_path}")
+            parser = ClaudeExamParser()
+            result = parser.parse_exam_file(
+                file_path,
+                subject=paper.subject,
+                grade=paper.grade
+            )
+
+            if not result['success']:
+                logger.error(f"Claude 解析失败: {result.get('error')}")
+                return SplitResponse(
+                    success=False,
+                    paper_id=paper_id,
+                    error=result.get('error', 'Claude 解析失败')
+                )
+
+            # 转换 Claude 的输出格式为系统格式
+            claude_result = result['result']
+            questions_data = []
+
+            for q in claude_result.get('questions', []):
+                # 映射题型
+                type_mapping = {
+                    'choice': 'choice',
+                    'fill_blank': 'fill_blank',
+                    'calculation': 'calculation',
+                    'essay': 'essay'
+                }
+
+                question_data = {
+                    'number': q.get('number'),
+                    'type': type_mapping.get(q.get('type', 'choice'), 'choice'),
+                    'question': q.get('question', ''),
+                    'options': q.get('options', []),
+                    'answer': q.get('answer', ''),
+                    'analysis': q.get('analysis', ''),
+                    'difficulty': q.get('difficulty', 3),
+                    'knowledge_points': q.get('knowledge_points', []),
+                    'page': q.get('page', 1),
+                    'has_image': q.get('has_image', False),
+                    'image_description': q.get('image_description', ''),
+                    'formulas': q.get('formulas', []),
+                    'confidence': 0.95  # Claude 高置信度
+                }
+                questions_data.append(question_data)
+
+            # 更新试卷学科（如果 AI 识别出来了）
+            if claude_result.get('subject') and not paper.subject:
+                paper.subject = claude_result['subject']
+                db.commit()
+
+            stats = claude_result.get('stats', {})
+
+            logger.info(f"Claude 解析成功，共 {len(questions_data)} 道题目")
+
+            return SplitResponse(
+                success=True,
+                paper_id=paper_id,
+                questions=questions_data,
+                stats={
+                    'total_questions': claude_result.get('total_questions', len(questions_data)),
+                    'choice_count': stats.get('choice_count', 0),
+                    'fill_blank_count': stats.get('fill_blank_count', 0),
+                    'calculation_count': stats.get('calculation_count', 0),
+                    'essay_count': stats.get('essay_count', 0),
+                    'parser_version': 'claude-sonnet-4.5'
+                }
+            )
+        else:
+            # 使用传统解析器
+            logger.info(f"使用传统解析器: {file_path}")
+            parser = PDFExamParserEnhancedV2()
 
         # 创建临时目录（如果需要的话）
         temp_dir = tempfile.mkdtemp(prefix="pdf_split_")

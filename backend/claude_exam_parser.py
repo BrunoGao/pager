@@ -1,0 +1,548 @@
+"""
+基于 Claude Sonnet 4.5 的智能试卷解析器
+支持多学科（数学、物理、化学等）试卷的智能解析
+支持多格式（PDF、Word、图片）文件处理
+能够识别题目、图片、数学公式等多种内容
+"""
+
+import os
+import io
+import json
+import base64
+import tempfile
+import requests
+from typing import List, Dict, Optional, Tuple, Union
+from pathlib import Path
+import fitz  # PyMuPDF
+from PIL import Image
+from docx import Document
+from docx.oxml.table import CT_Tbl
+from docx.oxml.text.paragraph import CT_P
+from docx.table import _Cell, Table
+from docx.text.paragraph import Paragraph
+
+
+class ClaudeExamParser:
+    """
+    使用 Claude Sonnet 4.5 的智能试卷解析器
+    核心优势：
+    1. 多模态理解：支持文字、图片、公式混合内容
+    2. 学科识别：自动识别数学、物理、化学等学科
+    3. 智能分割：自动识别题目边界和题号
+    4. 公式识别：理解 LaTeX、图片公式等多种格式
+    5. 上下文理解：保持题目完整性，不会截断
+    """
+
+    def __init__(self, api_key: Optional[str] = None):
+        """
+        初始化解析器
+
+        Args:
+            api_key: OpenRouter API密钥，如不提供则从环境变量 OPENROUTER_API_KEY 读取
+        """
+        self.api_key = api_key or os.getenv("OPENROUTER_API_KEY")
+        if not self.api_key:
+            raise ValueError("需要提供 OpenRouter API Key，或在环境变量中设置 OPENROUTER_API_KEY")
+
+        self.api_url = "https://openrouter.ai/api/v1/chat/completions"
+        self.model = "anthropic/claude-sonnet-4"  # 通过 OpenRouter 调用 Claude Sonnet 4
+
+    def parse_exam_file(
+        self,
+        file_path: str,
+        subject: Optional[str] = None,
+        grade: Optional[str] = None
+    ) -> Dict:
+        """
+        解析试卷文件（支持 PDF、Word、图片）
+
+        Args:
+            file_path: 文件路径
+            subject: 学科（可选，AI会自动识别）
+            grade: 年级（可选）
+
+        Returns:
+            解析结果，包含题目列表和元数据
+        """
+        file_ext = Path(file_path).suffix.lower()
+
+        if file_ext == '.pdf':
+            return self._parse_pdf(file_path, subject, grade)
+        elif file_ext in ['.doc', '.docx']:
+            return self._parse_word(file_path, subject, grade)
+        elif file_ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+            return self._parse_image(file_path, subject, grade)
+        else:
+            raise ValueError(f"不支持的文件格式: {file_ext}")
+
+    def _parse_pdf(
+        self,
+        pdf_path: str,
+        subject: Optional[str] = None,
+        grade: Optional[str] = None
+    ) -> Dict:
+        """
+        解析 PDF 试卷
+        策略：将每页转为高清图片，使用 Claude 的视觉能力解析
+        """
+        doc = fitz.open(pdf_path)
+        total_pages = len(doc)
+
+        # 存储所有页面的图片
+        page_images = []
+
+        print(f"📄 开始解析 PDF，共 {total_pages} 页...")
+
+        for page_num in range(total_pages):
+            page = doc[page_num]
+            # 使用高分辨率渲染（300 DPI）
+            mat = fitz.Matrix(300/72, 300/72)
+            pix = page.get_pixmap(matrix=mat)
+
+            # 转换为 PIL Image
+            img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+
+            # 转为 base64
+            buffer = io.BytesIO()
+            img.save(buffer, format='PNG', optimize=True, quality=95)
+            img_base64 = base64.standard_b64encode(buffer.getvalue()).decode()
+
+            page_images.append({
+                "page": page_num + 1,
+                "image": img_base64
+            })
+
+            print(f"  ✓ 第 {page_num + 1}/{total_pages} 页已转换")
+
+        doc.close()
+
+        # 使用 Claude 解析所有页面
+        return self._parse_with_claude(page_images, subject, grade, total_pages)
+
+    def _parse_word(
+        self,
+        word_path: str,
+        subject: Optional[str] = None,
+        grade: Optional[str] = None
+    ) -> Dict:
+        """
+        解析 Word 试卷
+        策略：提取文本和图片，组合后发送给 Claude
+        """
+        doc = Document(word_path)
+
+        # 提取内容（文本 + 图片）
+        content_blocks = []
+
+        print(f"📝 开始解析 Word 文档...")
+
+        for element in doc.element.body:
+            if isinstance(element, CT_P):
+                # 段落
+                para = Paragraph(element, doc)
+                text = para.text.strip()
+                if text:
+                    content_blocks.append({
+                        "type": "text",
+                        "content": text
+                    })
+
+                # 检查段落中的图片
+                for run in para.runs:
+                    for drawing in run.element.findall('.//a:blip',
+                        namespaces={'a': 'http://schemas.openxmlformats.org/drawingml/2006/main'}):
+                        image_id = drawing.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed')
+                        image_part = doc.part.related_parts[image_id]
+                        image_bytes = image_part.blob
+
+                        # 转为 base64
+                        img_base64 = base64.standard_b64encode(image_bytes).decode()
+                        content_blocks.append({
+                            "type": "image",
+                            "content": img_base64
+                        })
+
+        print(f"  ✓ 提取了 {len(content_blocks)} 个内容块")
+
+        # 使用 Claude 解析
+        return self._parse_word_content(content_blocks, subject, grade)
+
+    def _parse_image(
+        self,
+        image_path: str,
+        subject: Optional[str] = None,
+        grade: Optional[str] = None
+    ) -> Dict:
+        """
+        解析图片试卷
+        """
+        print(f"🖼️  开始解析图片试卷...")
+
+        # 读取图片并转为 base64
+        with open(image_path, 'rb') as f:
+            img_bytes = f.read()
+        img_base64 = base64.standard_b64encode(img_bytes).decode()
+
+        page_images = [{
+            "page": 1,
+            "image": img_base64
+        }]
+
+        return self._parse_with_claude(page_images, subject, grade, 1)
+
+    def _parse_with_claude(
+        self,
+        page_images: List[Dict],
+        subject: Optional[str],
+        grade: Optional[str],
+        total_pages: int
+    ) -> Dict:
+        """
+        使用 Claude API 解析试卷图片
+        """
+        print(f"\n🤖 正在调用 Claude Sonnet 4.5 进行智能解析...")
+
+        # 构建消息内容
+        content = []
+
+        # 添加系统提示
+        instruction = f"""你是一个专业的试卷解析助手。请分析这份试卷（共{total_pages}页），并提取所有题目信息。
+
+**解析要求：**
+1. **题目识别**：识别所有题目，包括选择题、填空题、计算题、解答题等
+2. **题号提取**：准确提取题目编号（如：1、2、3 或 一、二、三）
+3. **内容完整**：保留题目的完整内容，包括文字、公式、图片描述
+4. **公式识别**：将数学公式转换为 LaTeX 格式，例如：$x^2 + y^2 = r^2$
+5. **图片描述**：详细描述题目中的图片内容（如几何图形、实验装置、化学结构式等）
+6. **选项提取**：对于选择题，提取所有选项（A、B、C、D等）
+7. **学科识别**：自动识别学科（数学、物理、化学、生物、英语等）
+8. **难度评估**：根据题目内容评估难度（1-5）
+9. **知识点标注**：标注涉及的主要知识点
+
+**输出格式：**
+返回 JSON 格式，结构如下：
+```json
+{{
+  "subject": "数学/物理/化学/生物/英语等",
+  "grade": "年级（如果能识别）",
+  "total_questions": 20,
+  "questions": [
+    {{
+      "number": 1,
+      "type": "choice/fill_blank/calculation/essay",
+      "question": "题目完整内容（包含LaTeX公式）",
+      "options": ["A. 选项1", "B. 选项2", "C. 选项3", "D. 选项4"],
+      "answer": "C",
+      "analysis": "解析说明（如果试卷中提供）",
+      "difficulty": 3,
+      "knowledge_points": ["知识点1", "知识点2"],
+      "has_image": true,
+      "image_description": "图片详细描述",
+      "page": 1,
+      "formulas": ["$x^2 + y^2 = r^2$"]
+    }}
+  ],
+  "stats": {{
+    "choice_count": 10,
+    "fill_blank_count": 5,
+    "calculation_count": 3,
+    "essay_count": 2
+  }}
+}}
+```
+
+**注意事项：**
+- 如果题目跨页，需要合并完整内容
+- 公式务必使用 LaTeX 格式
+- 图片要详细描述，包括关键信息
+- 题号要准确，即使格式不统一
+- 保持题目原文，不要改写
+"""
+
+        if subject:
+            instruction += f"\n**预设学科：** {subject}"
+        if grade:
+            instruction += f"\n**预设年级：** {grade}"
+
+        content.append({
+            "type": "text",
+            "text": instruction
+        })
+
+        # 添加所有页面图片
+        for page_data in page_images:
+            content.append({
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": page_data["image"]
+                }
+            })
+
+        # 构建 OpenRouter 格式的消息
+        # OpenRouter 使用 OpenAI 格式的 API
+        messages = []
+
+        # 将内容转换为 OpenRouter 格式
+        user_content = []
+        for item in content:
+            if item["type"] == "text":
+                user_content.append({
+                    "type": "text",
+                    "text": item["text"]
+                })
+            elif item["type"] == "image":
+                user_content.append({
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:{item['source']['media_type']};base64,{item['source']['data']}"
+                    }
+                })
+
+        messages.append({
+            "role": "user",
+            "content": user_content
+        })
+
+        # 调用 OpenRouter API
+        try:
+            headers = {
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+                "HTTP-Referer": "https://github.com/your-repo",  # 可选，用于排名
+                "X-Title": "PaperExamParser"  # 可选，显示在排名中
+            }
+
+            payload = {
+                "model": self.model,
+                "messages": messages,
+                "max_tokens": 16000,
+                "temperature": 0
+            }
+
+            response = requests.post(
+                self.api_url,
+                headers=headers,
+                json=payload,
+                timeout=300  # 5分钟超时
+            )
+
+            response.raise_for_status()
+            result_data = response.json()
+
+            # 解析响应
+            response_text = result_data["choices"][0]["message"]["content"]
+
+            # 提取 JSON（可能被包裹在 markdown 代码块中）
+            json_match = response_text
+            if "```json" in response_text:
+                json_match = response_text.split("```json")[1].split("```")[0].strip()
+            elif "```" in response_text:
+                json_match = response_text.split("```")[1].split("```")[0].strip()
+
+            result = json.loads(json_match)
+
+            print(f"✅ 解析成功！共识别 {result.get('total_questions', 0)} 道题目")
+            print(f"   学科: {result.get('subject', '未识别')}")
+            print(f"   统计: {result.get('stats', {})}")
+
+            return {
+                "success": True,
+                "result": result,
+                "raw_response": response_text
+            }
+
+        except requests.exceptions.RequestException as e:
+            print(f"❌ API 请求错误: {e}")
+            return {
+                "success": False,
+                "error": f"API 请求失败: {str(e)}"
+            }
+        except json.JSONDecodeError as e:
+            print(f"❌ JSON 解析错误: {e}")
+            print(f"原始响应: {response_text}")
+            return {
+                "success": False,
+                "error": "返回的格式无法解析",
+                "raw_response": response_text
+            }
+        except Exception as e:
+            print(f"❌ 未知错误: {e}")
+            return {
+                "success": False,
+                "error": str(e)
+            }
+
+    def _parse_word_content(
+        self,
+        content_blocks: List[Dict],
+        subject: Optional[str],
+        grade: Optional[str]
+    ) -> Dict:
+        """
+        解析 Word 文档内容
+        """
+        print(f"\n🤖 正在调用 Claude Sonnet 4.5 进行智能解析...")
+
+        # 构建消息内容
+        content = []
+
+        # 添加系统提示（同上）
+        instruction = f"""你是一个专业的试卷解析助手。请分析这份 Word 试卷，并提取所有题目信息。
+
+**解析要求：**（同上，省略...）
+
+返回 JSON 格式的解析结果。
+"""
+
+        if subject:
+            instruction += f"\n**预设学科：** {subject}"
+        if grade:
+            instruction += f"\n**预设年级：** {grade}"
+
+        content.append({
+            "type": "text",
+            "text": instruction
+        })
+
+        # 添加所有内容块
+        for block in content_blocks:
+            if block["type"] == "text":
+                content.append({
+                    "type": "text",
+                    "text": block["content"]
+                })
+            elif block["type"] == "image":
+                content.append({
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "image/png",
+                        "data": block["content"]
+                    }
+                })
+
+        # 使用相同的 OpenRouter API 调用逻辑
+        # 构建 OpenRouter 格式的消息
+        messages = []
+        user_content = []
+
+        for item in content:
+            if item["type"] == "text":
+                user_content.append({
+                    "type": "text",
+                    "text": item["text"]
+                })
+            elif item["type"] == "image":
+                user_content.append({
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:{item['source']['media_type']};base64,{item['source']['data']}"
+                    }
+                })
+
+        messages.append({
+            "role": "user",
+            "content": user_content
+        })
+
+        # 调用 OpenRouter API
+        try:
+            headers = {
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+                "HTTP-Referer": "https://github.com/your-repo",
+                "X-Title": "PaperExamParser"
+            }
+
+            payload = {
+                "model": self.model,
+                "messages": messages,
+                "max_tokens": 16000,
+                "temperature": 0
+            }
+
+            response = requests.post(
+                self.api_url,
+                headers=headers,
+                json=payload,
+                timeout=300
+            )
+
+            response.raise_for_status()
+            result_data = response.json()
+            response_text = result_data["choices"][0]["message"]["content"]
+
+            # 提取 JSON
+            json_match = response_text
+            if "```json" in response_text:
+                json_match = response_text.split("```json")[1].split("```")[0].strip()
+            elif "```" in response_text:
+                json_match = response_text.split("```")[1].split("```")[0].strip()
+
+            result = json.loads(json_match)
+
+            print(f"✅ 解析成功！共识别 {result.get('total_questions', 0)} 道题目")
+
+            return {
+                "success": True,
+                "result": result,
+                "raw_response": response_text
+            }
+
+        except Exception as e:
+            print(f"❌ 解析错误: {e}")
+            return {
+                "success": False,
+                "error": str(e)
+            }
+
+
+# 便捷函数
+def parse_exam(
+    file_path: str,
+    api_key: Optional[str] = None,
+    subject: Optional[str] = None,
+    grade: Optional[str] = None
+) -> Dict:
+    """
+    便捷的试卷解析函数
+
+    Args:
+        file_path: 试卷文件路径
+        api_key: Claude API Key
+        subject: 学科
+        grade: 年级
+
+    Returns:
+        解析结果
+
+    Example:
+        >>> result = parse_exam("math_exam.pdf", subject="数学", grade="高一")
+        >>> print(result["result"]["total_questions"])
+    """
+    parser = ClaudeExamParser(api_key=api_key)
+    return parser.parse_exam_file(file_path, subject, grade)
+
+
+if __name__ == "__main__":
+    # 测试代码
+    import sys
+
+    if len(sys.argv) < 2:
+        print("用法: python claude_exam_parser.py <试卷文件路径> [学科] [年级]")
+        sys.exit(1)
+
+    file_path = sys.argv[1]
+    subject = sys.argv[2] if len(sys.argv) > 2 else None
+    grade = sys.argv[3] if len(sys.argv) > 3 else None
+
+    result = parse_exam(file_path, subject=subject, grade=grade)
+
+    if result["success"]:
+        print("\n" + "="*60)
+        print("解析结果：")
+        print(json.dumps(result["result"], ensure_ascii=False, indent=2))
+    else:
+        print(f"\n❌ 解析失败: {result['error']}")

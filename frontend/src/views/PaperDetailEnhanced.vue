@@ -9,17 +9,17 @@
           <h1 class="paper-title">{{ paper?.title || '加载中...' }}</h1>
         </div>
         <div class="action-bar" v-if="paper">
-          <el-button @click="viewPaper" icon="View" type="success" class="action-btn">
+          <el-button @click="viewPaper" icon="View" class="action-btn primary-gradient">
             查看原卷
           </el-button>
-          <el-button @click="downloadPaper" icon="Download" type="primary" class="action-btn">
+          <el-button @click="aiAnalysis" icon="MagicStick" class="action-btn ai-gradient">
+            AI 分析报告
+          </el-button>
+          <el-button @click="downloadPaper" icon="Download" class="action-btn secondary">
             下载试卷
           </el-button>
-          <el-button @click="generateMistakeBook" icon="DocumentAdd" type="warning" class="action-btn">
-            生成错题册
-          </el-button>
-          <el-button @click="aiAnalysis" icon="MagicStick" type="info" class="action-btn">
-            AI解析
+          <el-button @click="generateMistakeBook" icon="DocumentAdd" class="action-btn secondary">
+            生成错题集
           </el-button>
         </div>
       </div>
@@ -114,6 +114,41 @@
             </div>
           </div>
 
+          <!-- 平均分对比图 -->
+          <div class="comparison-card glass-card">
+            <div class="card-header">
+              <h3 class="card-title">成绩对比</h3>
+            </div>
+            <div class="chart-section">
+              <div ref="comparisonChartRef" class="comparison-chart"></div>
+            </div>
+          </div>
+
+          <!-- 复习计划进度 -->
+          <div class="review-plan-card glass-card">
+            <div class="card-header">
+              <h3 class="card-title">复习计划</h3>
+            </div>
+            <div class="plan-content">
+              <div class="plan-stats">
+                <div class="plan-stat-item">
+                  <span class="plan-label">计划任务</span>
+                  <span class="plan-value">{{ reviewPlan.total }}</span>
+                </div>
+                <div class="plan-stat-item">
+                  <span class="plan-label">已完成</span>
+                  <span class="plan-value completed">{{ reviewPlan.completed }}</span>
+                </div>
+              </div>
+              <div class="plan-progress">
+                <div class="progress-bar">
+                  <div class="progress-fill" :style="{ width: getReviewProgress() + '%' }"></div>
+                </div>
+                <span class="progress-text">{{ getReviewProgress() }}%</span>
+              </div>
+            </div>
+          </div>
+
           <!-- 快速操作 -->
           <div class="quick-actions glass-card">
             <el-button @click="reviewAllMistakes" type="primary" class="review-all-btn" icon="Reading">
@@ -135,7 +170,9 @@
                   <el-option label="全部错题" value="all" />
                   <el-option label="今日复习" value="due" />
                   <el-option label="已掌握" value="mastered" />
-                  <el-option label="未掌握" value="not_mastered" />
+                  <el-option label="未复习" value="not_reviewed" />
+                  <el-option label="按章节" value="chapter" />
+                  <el-option label="按难度" value="difficulty" />
                 </el-select>
                 <el-button @click="toggleCollapsed" icon="Expand" text class="collapse-btn">
                   {{ collapsed ? '展开全部' : '折叠全部' }}
@@ -229,6 +266,44 @@
                       编辑
                     </el-button>
                   </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- AI 分析卡片 -->
+          <div class="ai-analysis-card glass-card">
+            <div class="card-header">
+              <h3 class="card-title">AI 智能分析</h3>
+              <el-tag type="success" size="small">AI</el-tag>
+            </div>
+
+            <!-- 知识点掌握雷达图 -->
+            <div class="chart-section">
+              <div ref="knowledgeRadarRef" class="knowledge-radar"></div>
+            </div>
+
+            <!-- AI 分析结论 -->
+            <div class="ai-conclusions">
+              <div class="conclusion-item">
+                <div class="conclusion-icon trend-up">📈</div>
+                <div class="conclusion-content">
+                  <div class="conclusion-title">进步分析</div>
+                  <div class="conclusion-text">逻辑推理能力提升 <span class="highlight-positive">+8%</span></div>
+                </div>
+              </div>
+              <div class="conclusion-item">
+                <div class="conclusion-icon trend-down">📉</div>
+                <div class="conclusion-content">
+                  <div class="conclusion-title">薄弱环节</div>
+                  <div class="conclusion-text">函数题正确率下降 <span class="highlight-negative">-5%</span></div>
+                </div>
+              </div>
+              <div class="conclusion-item">
+                <div class="conclusion-icon suggestion">💡</div>
+                <div class="conclusion-content">
+                  <div class="conclusion-title">AI 建议</div>
+                  <div class="conclusion-text">建议加强函数图像变换专题练习</div>
                 </div>
               </div>
             </div>
@@ -338,6 +413,14 @@ const showExtractDialog = ref(false)
 const collapsed = ref(false)
 const filterBy = ref('all')
 const donutChartRef = ref(null)
+const comparisonChartRef = ref(null)
+const knowledgeRadarRef = ref(null)
+
+// 复习计划数据
+const reviewPlan = reactive({
+  total: 0,
+  completed: 0
+})
 
 const extractForm = reactive({
   question_number: 1,
@@ -371,13 +454,30 @@ const filteredMistakes = computed(() => {
     case 'mastered':
       filtered = filtered.filter(m => (m.review_level || 1) >= 5)
       break
-    case 'not_mastered':
-      filtered = filtered.filter(m => (m.review_level || 1) < 5)
+    case 'not_reviewed':
+      filtered = filtered.filter(m => (m.review_level || 1) <= 1)
+      break
+    case 'chapter':
+      // 按章节排序
+      filtered.sort((a, b) => {
+        const chapterA = a.knowledge_points?.[0] || ''
+        const chapterB = b.knowledge_points?.[0] || ''
+        return chapterA.localeCompare(chapterB)
+      })
+      break
+    case 'difficulty':
+      // 按难度排序
+      filtered.sort((a, b) => (b.difficulty || 1) - (a.difficulty || 1))
       break
   }
 
   return filtered
 })
+
+const getReviewProgress = () => {
+  if (reviewPlan.total === 0) return 0
+  return Math.round((reviewPlan.completed / reviewPlan.total) * 100)
+}
 
 const knowledgePointOptions = ref([
   '函数图像', '二次函数', '一元二次方程', '几何证明', '三角形',
@@ -435,6 +535,176 @@ const initDonutChart = () => {
   })
 }
 
+const initComparisonChart = () => {
+  nextTick(() => {
+    if (comparisonChartRef.value) {
+      const chart = echarts.init(comparisonChartRef.value)
+
+      const myScore = paper.value?.achieved_score || 0
+      const totalScore = paper.value?.total_score || 100
+      const classAvg = totalScore * 0.72  // 模拟班级平均分
+      const schoolAvg = totalScore * 0.68  // 模拟学校平均分
+
+      const option = {
+        backgroundColor: 'transparent',
+        grid: {
+          left: '15%',
+          right: '10%',
+          top: '15%',
+          bottom: '15%'
+        },
+        xAxis: {
+          type: 'category',
+          data: ['我的成绩', '班级平均', '学校平均'],
+          axisLabel: {
+            color: '#B8D4E3',
+            fontSize: 12
+          },
+          axisLine: {
+            lineStyle: { color: 'rgba(255, 255, 255, 0.1)' }
+          }
+        },
+        yAxis: {
+          type: 'value',
+          max: totalScore,
+          axisLabel: {
+            color: '#B8D4E3',
+            fontSize: 11
+          },
+          splitLine: {
+            lineStyle: { color: 'rgba(255, 255, 255, 0.05)' }
+          }
+        },
+        series: [
+          {
+            data: [
+              {
+                value: myScore,
+                itemStyle: {
+                  color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                    { offset: 0, color: '#6AB0E7' },
+                    { offset: 1, color: '#4FC3F7' }
+                  ])
+                }
+              },
+              {
+                value: classAvg,
+                itemStyle: { color: '#66BB6A' }
+              },
+              {
+                value: schoolAvg,
+                itemStyle: { color: '#78909C' }
+              }
+            ],
+            type: 'bar',
+            barWidth: '50%',
+            label: {
+              show: true,
+              position: 'top',
+              color: '#fff',
+              fontSize: 12,
+              formatter: '{c}'
+            }
+          }
+        ],
+        tooltip: {
+          trigger: 'axis',
+          axisPointer: { type: 'shadow' },
+          backgroundColor: 'rgba(0, 0, 0, 0.8)',
+          borderColor: 'rgba(106, 176, 231, 0.5)',
+          textStyle: { color: '#fff' }
+        }
+      }
+
+      chart.setOption(option)
+      window.addEventListener('resize', () => chart.resize())
+    }
+  })
+}
+
+const initKnowledgeRadar = () => {
+  nextTick(() => {
+    if (knowledgeRadarRef.value) {
+      const chart = echarts.init(knowledgeRadarRef.value)
+
+      const option = {
+        backgroundColor: 'transparent',
+        radar: {
+          indicator: [
+            { name: '概念理解', max: 100 },
+            { name: '计算能力', max: 100 },
+            { name: '逻辑推理', max: 100 },
+            { name: '解题技巧', max: 100 },
+            { name: '知识记忆', max: 100 }
+          ],
+          shape: 'polygon',
+          splitNumber: 4,
+          name: {
+            textStyle: {
+              color: '#B8D4E3',
+              fontSize: 12
+            }
+          },
+          splitLine: {
+            lineStyle: {
+              color: 'rgba(255, 255, 255, 0.1)'
+            }
+          },
+          splitArea: {
+            show: true,
+            areaStyle: {
+              color: [
+                'rgba(106, 176, 231, 0.05)',
+                'rgba(106, 176, 231, 0.1)'
+              ]
+            }
+          },
+          axisLine: {
+            lineStyle: {
+              color: 'rgba(255, 255, 255, 0.1)'
+            }
+          }
+        },
+        series: [
+          {
+            type: 'radar',
+            data: [
+              {
+                value: [85, 72, 90, 78, 82],
+                name: '掌握程度',
+                areaStyle: {
+                  color: new echarts.graphic.RadialGradient(0.5, 0.5, 1, [
+                    { offset: 0, color: 'rgba(106, 176, 231, 0.4)' },
+                    { offset: 1, color: 'rgba(106, 176, 231, 0.1)' }
+                  ])
+                },
+                lineStyle: {
+                  color: '#6AB0E7',
+                  width: 2
+                },
+                itemStyle: {
+                  color: '#6AB0E7',
+                  borderColor: '#fff',
+                  borderWidth: 2
+                }
+              }
+            ]
+          }
+        ],
+        tooltip: {
+          trigger: 'item',
+          backgroundColor: 'rgba(0, 0, 0, 0.8)',
+          borderColor: 'rgba(106, 176, 231, 0.5)',
+          textStyle: { color: '#fff' }
+        }
+      }
+
+      chart.setOption(option)
+      window.addEventListener('resize', () => chart.resize())
+    }
+  })
+}
+
 const fetchPaper = async () => {
   loading.value = true
   try {
@@ -457,8 +727,16 @@ const fetchMistakes = async () => {
       collapsed: false
     }))
 
-    // 延迟初始化图表
-    setTimeout(initDonutChart, 100)
+    // 计算复习计划
+    reviewPlan.total = mistakes.value.length
+    reviewPlan.completed = mistakes.value.filter(m => (m.review_level || 1) >= 5).length
+
+    // 延迟初始化所有图表
+    setTimeout(() => {
+      initDonutChart()
+      initComparisonChart()
+      initKnowledgeRadar()
+    }, 100)
   } catch (error) {
     ElMessage.error('获取错题列表失败')
   }
@@ -643,7 +921,6 @@ const submitExtract = async () => {
 
     // 刷新错题列表和图表
     await fetchMistakes()
-    initDonutChart()
   } catch (error) {
     ElMessage.error('提取失败：' + (error.response?.data?.detail || error.message))
   } finally {
@@ -733,14 +1010,45 @@ onMounted(() => {
 }
 
 .action-btn {
-  border-radius: 8px;
-  font-weight: 500;
+  border-radius: 10px;
+  font-weight: 600;
+  padding: 10px 24px;
+  border: none;
   transition: all 0.3s ease;
 }
 
-.action-btn:hover {
+.action-btn.primary-gradient {
+  background: linear-gradient(135deg, #6AB0E7 0%, #4FC3F7 100%);
+  color: white;
+  box-shadow: 0 4px 15px rgba(106, 176, 231, 0.3);
+}
+
+.action-btn.primary-gradient:hover {
   transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 6px 20px rgba(106, 176, 231, 0.5);
+}
+
+.action-btn.ai-gradient {
+  background: linear-gradient(135deg, #9C27B0 0%, #E040FB 100%);
+  color: white;
+  box-shadow: 0 4px 15px rgba(156, 39, 176, 0.3);
+}
+
+.action-btn.ai-gradient:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(156, 39, 176, 0.5);
+}
+
+.action-btn.secondary {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: white;
+}
+
+.action-btn.secondary:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.3);
+  transform: translateY(-2px);
 }
 
 /* 主布局 */
@@ -934,6 +1242,85 @@ onMounted(() => {
   font-size: 0.8rem;
   color: rgba(184, 212, 227, 0.8);
   margin-top: 2px;
+}
+
+/* 成绩对比图 */
+.comparison-card {
+  flex: 1;
+}
+
+.comparison-chart {
+  width: 100%;
+  height: 220px;
+}
+
+/* 复习计划 */
+.review-plan-card {
+  flex: 1;
+}
+
+.plan-content {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.plan-stats {
+  display: flex;
+  justify-content: space-around;
+  padding: 15px 0;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 10px;
+}
+
+.plan-stat-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.plan-label {
+  color: rgba(184, 212, 227, 0.8);
+  font-size: 0.85rem;
+}
+
+.plan-value {
+  color: white;
+  font-size: 1.5rem;
+  font-weight: bold;
+}
+
+.plan-value.completed {
+  color: #66BB6A;
+}
+
+.plan-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.progress-bar {
+  position: relative;
+  height: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #6AB0E7, #4FC3F7);
+  border-radius: 6px;
+  transition: width 0.6s ease;
+}
+
+.progress-text {
+  text-align: center;
+  color: #6AB0E7;
+  font-weight: 600;
+  font-size: 0.9rem;
 }
 
 /* 快速操作 */
@@ -1258,6 +1645,83 @@ onMounted(() => {
   display: flex;
   gap: 10px;
   margin-top: 15px;
+}
+
+/* AI 分析卡片 */
+.ai-analysis-card {
+  margin-top: 20px;
+  background: rgba(156, 39, 176, 0.08);
+  border: 1px solid rgba(156, 39, 176, 0.2);
+}
+
+.ai-analysis-card .card-header {
+  margin-bottom: 20px;
+}
+
+.knowledge-radar {
+  width: 100%;
+  height: 280px;
+  margin-bottom: 20px;
+}
+
+.ai-conclusions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.conclusion-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 15px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: all 0.3s ease;
+}
+
+.conclusion-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  transform: translateX(5px);
+}
+
+.conclusion-icon {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.conclusion-content {
+  flex: 1;
+}
+
+.conclusion-title {
+  color: #B8D4E3;
+  font-size: 0.85rem;
+  margin-bottom: 5px;
+  font-weight: 600;
+}
+
+.conclusion-text {
+  color: white;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.highlight-positive {
+  color: #66BB6A;
+  font-weight: bold;
+  padding: 2px 6px;
+  background: rgba(102, 187, 106, 0.2);
+  border-radius: 4px;
+}
+
+.highlight-negative {
+  color: #FF6B6B;
+  font-weight: bold;
+  padding: 2px 6px;
+  background: rgba(255, 107, 107, 0.2);
+  border-radius: 4px;
 }
 
 /* 提取对话框 */

@@ -36,127 +36,114 @@
         </div>
       </header>
 
-      <!-- 学习概览卡（轻量化） -->
-      <div class="overview-card">
-        <div class="core-stats">
-          <div class="stat-item">
-            <div class="stat-icon">⏱️</div>
-            <div class="stat-content">
-              <div class="stat-number" :data-value="todayStats.studyTime">{{ todayStats.studyTime }}</div>
-              <div class="stat-unit">分钟</div>
-              <div class="stat-label">今日学习</div>
+      <!-- 信息概览区 - 四板块 -->
+      <div class="info-overview-grid">
+        <!-- 1️⃣ 学习总览卡 -->
+        <div class="overview-card today-overview">
+          <div class="overview-header-compact">
+            <h3 class="overview-title">🧠 今日学习总览</h3>
+          </div>
+          <div class="today-stats-compact">
+            <div class="stat-compact">
+              <span class="stat-icon-sm">⏱️</span>
+              <div class="stat-data">
+                <div class="stat-value-sm">{{ todayStats.studyTime }}<span class="unit-sm">分钟</span></div>
+                <div class="stat-label-sm">学习时长</div>
+              </div>
+            </div>
+            <div class="stat-compact">
+              <span class="stat-icon-sm">✅</span>
+              <div class="stat-data">
+                <div class="stat-value-sm">{{ todayStats.completedExercises }}<span class="unit-sm">题</span></div>
+                <div class="stat-label-sm">已完成</div>
+              </div>
+            </div>
+            <div class="stat-compact">
+              <span class="stat-icon-sm">🎯</span>
+              <div class="stat-data">
+                <div class="stat-value-sm">{{ todayStats.accuracy }}<span class="unit-sm">%</span></div>
+                <div class="stat-label-sm">准确率</div>
+              </div>
             </div>
           </div>
-          <div class="stat-divider"></div>
-          <div class="stat-item">
-            <div class="stat-icon">✅</div>
-            <div class="stat-content">
-              <div class="stat-number" :data-value="todayStats.completedExercises">{{ todayStats.completedExercises }}</div>
-              <div class="stat-unit">题</div>
-              <div class="stat-label">已完成</div>
+          <div class="level-badge-container">
+            <div class="level-badge-mini">
+              <span class="badge-icon">⭐</span>
+              <span>Lv.{{ userLevel }}</span>
             </div>
-          </div>
-          <div class="stat-divider"></div>
-          <div class="stat-item">
-            <div class="stat-icon">🎯</div>
-            <div class="stat-content">
-              <div class="stat-number" :data-value="todayStats.accuracy">{{ todayStats.accuracy }}</div>
-              <div class="stat-unit">%</div>
-              <div class="stat-label">准确率</div>
+            <div class="streak-badge-mini">
+              <span class="badge-icon">🔥</span>
+              <span>{{ learningStreak }}天</span>
             </div>
           </div>
         </div>
 
-        <!-- 今日学习目标进度 -->
-        <div class="goal-progress-container">
-          <div class="goal-header">
-            <span class="goal-icon">🌟</span>
-            <span class="goal-title">今日目标</span>
+        <!-- 2️⃣ 课程表 + 考试倒计时 -->
+        <div class="overview-card schedule-card">
+          <div class="overview-header-compact">
+            <h3 class="overview-title">📅 日程安排</h3>
           </div>
-          <p class="goal-text">{{ getTodayGoal() }}</p>
-          <div class="goal-progress">
-            <div class="goal-bar">
-              <div class="goal-fill" :style="{ width: getGoalProgress() + '%' }"></div>
+          <div class="upcoming-events">
+            <div class="event-item" v-for="event in upcomingEvents" :key="event.id">
+              <div class="event-time">{{ event.time }}</div>
+              <div class="event-content">
+                <div class="event-title">{{ event.title }}</div>
+                <div class="event-type" :class="event.type">{{ event.typeLabel }}</div>
+              </div>
             </div>
-            <span class="goal-percentage">{{ getGoalProgress() }}%</span>
           </div>
-        </div>
-      </div>
-
-      <!-- 详细数据卡片区 -->
-      <div class="data-cards-section">
-        <div class="section-header">
-          <h2 class="section-title">📈 学习数据分析</h2>
-          <div class="date-filter">
-            <select v-model="selectedPeriod" @change="updateData" class="filter-select">
-              <option value="week">最近7天</option>
-              <option value="month">最近30天</option>
-              <option value="quarter">最近3个月</option>
-            </select>
+          <div class="exam-countdown" v-if="nextExam">
+            <div class="countdown-label">距离{{ nextExam.name }}还有</div>
+            <div class="countdown-value">{{ nextExam.daysLeft }}<span class="countdown-unit">天</span></div>
           </div>
         </div>
 
-        <div class="data-cards-grid">
-          <!-- 学习时长趋势 -->
-          <div class="data-card large">
-            <div class="card-header">
-              <div class="card-title">
-                <span class="title-icon">📊</span>
-                <span>学习时长趋势</span>
-              </div>
-              <div class="card-value">{{ weeklyStudyTime }} <span class="value-unit">分钟</span></div>
+        <!-- 3️⃣ 学习计划摘要 -->
+        <div class="overview-card plan-card">
+          <div class="overview-header-compact">
+            <h3 class="overview-title">🎯 学习计划</h3>
+          </div>
+          <div class="plan-progress">
+            <div class="plan-stat">
+              <span class="plan-label">本周目标</span>
+              <span class="plan-value">{{ weeklyGoal.current }}/{{ weeklyGoal.target }}题</span>
             </div>
-            <div class="chart-container">
-              <div id="trend-chart" class="trend-chart"></div>
+            <div class="progress-bar-wrapper">
+              <div class="progress-bar-fill" :style="{ width: getWeeklyProgress() + '%' }"></div>
+            </div>
+            <div class="plan-percentage">{{ getWeeklyProgress() }}%</div>
+          </div>
+          <div class="today-tasks">
+            <div class="task-item" v-for="task in todayTasks" :key="task.id">
+              <span class="task-checkbox" :class="{ completed: task.completed }">{{ task.completed ? '✓' : '' }}</span>
+              <span class="task-text" :class="{ completed: task.completed }">{{ task.text }}</span>
             </div>
           </div>
+        </div>
 
-          <!-- 学科分布 -->
-          <div class="data-card">
-            <div class="card-header">
-              <div class="card-title">
-                <span class="title-icon">📚</span>
-                <span>学科分布</span>
-              </div>
-            </div>
-            <div class="subject-stats">
-              <div v-for="subject in subjectData" :key="subject.name" class="subject-item">
-                <div class="subject-info">
-                  <div class="subject-icon">{{ subject.icon }}</div>
-                  <div class="subject-name">{{ subject.name }}</div>
-                </div>
-                <div class="subject-count">{{ subject.count }}</div>
-              </div>
+        <!-- 4️⃣ 动态通知栏 -->
+        <div class="overview-card notification-card">
+          <div class="overview-header-compact">
+            <h3 class="overview-title">🔥 今日重点</h3>
+          </div>
+          <div class="notifications-list">
+            <div class="notification-item" v-for="notif in aiNotifications" :key="notif.id">
+              <span class="notif-icon">{{ notif.icon }}</span>
+              <span class="notif-text">{{ notif.text }}</span>
             </div>
           </div>
-
-          <!-- 错题统计 -->
-          <div class="data-card">
-            <div class="card-header">
-              <div class="card-title">
-                <span class="title-icon">⚠️</span>
-                <span>错题管理</span>
-              </div>
-              <div class="card-value">{{ dashboardStats.mistakes_count }}</div>
-            </div>
-            <div class="mistake-stats">
-              <div class="mistake-item">
-                <span class="mistake-label">待复习</span>
-                <span class="mistake-value highlight">{{ dashboardStats.due_reviews }}</span>
-              </div>
-              <div class="mistake-item">
-                <span class="mistake-label">已掌握</span>
-                <span class="mistake-value">{{ masteredCount }}</span>
-              </div>
-            </div>
-            <button @click="goToTodayReview" class="card-action-btn">
-              立即复习
-            </button>
-          </div>
-
-
         </div>
       </div>
+
+      <!-- 学习效率洞察中心 -->
+      <LearningInsightSection 
+        :dashboard-stats="dashboardStats"
+        :today-stats="todayStats"
+        :today-accuracy="todayAccuracy"
+        :mastered-count="masteredCount"
+        :subject-data="subjectData"
+        @go-to-review="goToTodayReview"
+      />
 
       <!-- AI学习建议区 -->
       <div class="ai-suggestions-section">
@@ -186,10 +173,6 @@
             </div>
           </div>
         </div>
-        <!-- 悬浮AI按钮 -->
-        <button class="ai-more-btn" @click="showDetailedStats">
-          <span>🤖</span>
-        </button>
       </div>
     </div>
 
@@ -257,6 +240,7 @@ import { ElMessage, ElNotification } from 'element-plus'
 import * as echarts from 'echarts'
 import { useAuthStore } from '../stores/auth'
 import api from '../services/api'
+import LearningInsightSection from '../components/LearningInsightSection.vue'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -277,9 +261,9 @@ const chatMessages = ref([
 
 // 学习数据
 const todayStats = ref({
-  studyTime: 0,
-  completedExercises: 0,
-  accuracy: 0
+  studyTime: 45,
+  completedExercises: 12,
+  accuracy: 88
 })
 
 const dashboardStats = ref({
@@ -308,6 +292,38 @@ const subjectData = ref([
   { name: '英语', icon: '🔤', count: 38 },
   { name: '物理', icon: '🔬', count: 28 },
   { name: '化学', icon: '⚗️', count: 22 }
+])
+
+// 新增：日程事件数据
+const upcomingEvents = ref([
+  { id: 1, time: '今天 14:00', title: '数学复习', type: 'study', typeLabel: '学习' },
+  { id: 2, time: '今天 16:30', title: '英语单词', type: 'study', typeLabel: '学习' },
+  { id: 3, time: '明天 09:00', title: '物理测试', type: 'exam', typeLabel: '考试' }
+])
+
+// 新增：考试倒计时
+const nextExam = ref({
+  name: '期中考试',
+  daysLeft: 15
+})
+
+// 新增：学习计划数据
+const weeklyGoal = ref({
+  current: 68,
+  target: 100
+})
+
+const todayTasks = ref([
+  { id: 1, text: '完成数学函数练习', completed: true },
+  { id: 2, text: '复习英语词汇20个', completed: true },
+  { id: 3, text: '物理错题回顾', completed: false }
+])
+
+// 新增：AI通知数据
+const aiNotifications = ref([
+  { id: 1, icon: '📌', text: '今日重点回顾：二次函数图像变换' },
+  { id: 2, icon: '⏰', text: '有12道错题待复习' },
+  { id: 3, icon: '🎯', text: '数学准确率提升5%，继续保持！' }
 ])
 
 // AI建议数据
@@ -373,6 +389,11 @@ const getTodayGoal = () => {
 const getGoalProgress = () => {
   // 基于今日学习时长计算进度（目标60分钟）
   return Math.min(Math.round((todayStats.value.studyTime / 60) * 100), 100)
+}
+
+// 本周目标进度
+const getWeeklyProgress = () => {
+  return Math.min(Math.round((weeklyGoal.value.current / weeklyGoal.value.target) * 100), 100)
 }
 
 // 数字动画
@@ -681,6 +702,9 @@ const fetchDashboardStats = async () => {
       completedExercises: Math.floor(Math.random() * 20) + 5,
       accuracy: Math.floor(Math.random() * 20) + 75
     }
+    
+    // 同步更新 todayAccuracy
+    todayAccuracy.value = todayStats.value.accuracy
   } catch (error) {
     console.error('获取仪表板数据失败:', error)
     // 使用模拟数据作为fallback
@@ -690,6 +714,13 @@ const fetchDashboardStats = async () => {
       due_reviews: 12,
       subject_stats: {}
     }
+    // 确保fallback数据也有效
+    todayStats.value = {
+      studyTime: 45,
+      completedExercises: 12,
+      accuracy: 88
+    }
+    todayAccuracy.value = 88
   }
 }
 
@@ -733,6 +764,10 @@ window.addEventListener('resize', () => {
 
 /* 响应式优化 */
 @media (max-width: 1024px) {
+  .info-overview-grid {
+    grid-template-columns: 1fr;
+  }
+
   .data-cards-grid {
     grid-template-columns: 1fr;
   }
@@ -756,6 +791,16 @@ window.addEventListener('resize', () => {
     flex-direction: column;
     gap: 16px;
     padding: 20px;
+  }
+
+  .info-overview-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .today-stats-compact {
+    flex-direction: column;
+    gap: 12px;
   }
 
   .core-stats {
@@ -809,6 +854,11 @@ window.addEventListener('resize', () => {
   .suggestion-card {
     min-width: 280px;
     padding: 16px;
+  }
+
+  .stat-compact {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 
@@ -1024,6 +1074,294 @@ window.addEventListener('resize', () => {
 .logout-btn:hover {
   background: rgba(239, 68, 68, 0.3);
   transform: translateY(-2px);
+}
+
+/* 信息概览区 - 四板块网格 */
+.info-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+  margin-bottom: 32px;
+}
+
+.overview-card {
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  padding: 20px;
+  transition: all 0.3s ease;
+}
+
+.overview-card:hover {
+  background: rgba(255, 255, 255, 0.12);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.overview-header-compact {
+  margin-bottom: 16px;
+}
+
+.overview-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #ECEFF4;
+}
+
+/* 1️⃣ 今日学习总览卡 */
+.today-stats-compact {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.stat-compact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+}
+
+.stat-icon-sm {
+  font-size: 24px;
+}
+
+.stat-data {
+  display: flex;
+  flex-direction: column;
+}
+
+.stat-value-sm {
+  font-size: 20px;
+  font-weight: 700;
+  color: #58C5A5;
+  line-height: 1;
+}
+
+.unit-sm {
+  font-size: 12px;
+  color: #8892A0;
+  font-weight: 500;
+  margin-left: 2px;
+}
+
+.stat-label-sm {
+  font-size: 11px;
+  color: #8892A0;
+  margin-top: 4px;
+}
+
+.level-badge-container {
+  display: flex;
+  gap: 8px;
+}
+
+.level-badge-mini,
+.streak-badge-mini {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  color: #A8E6CF;
+  font-weight: 600;
+}
+
+.badge-icon {
+  font-size: 14px;
+}
+
+/* 2️⃣ 日程安排卡 */
+.upcoming-events {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.event-item {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.event-time {
+  font-size: 11px;
+  color: #8892A0;
+  min-width: 70px;
+}
+
+.event-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+}
+
+.event-title {
+  font-size: 13px;
+  color: #ECEFF4;
+}
+
+.event-type {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 500;
+}
+
+.event-type.study {
+  background: rgba(88, 197, 165, 0.2);
+  color: #58C5A5;
+}
+
+.event-type.exam {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+}
+
+.exam-countdown {
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  border-radius: 12px;
+  padding: 12px;
+  text-align: center;
+}
+
+.countdown-label {
+  font-size: 11px;
+  color: #8892A0;
+  margin-bottom: 4px;
+}
+
+.countdown-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: #f87171;
+  line-height: 1;
+}
+
+.countdown-unit {
+  font-size: 14px;
+  margin-left: 4px;
+}
+
+/* 3️⃣ 学习计划卡 */
+.plan-progress {
+  margin-bottom: 16px;
+}
+
+.plan-stat {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.plan-label {
+  font-size: 12px;
+  color: #8892A0;
+}
+
+.plan-value {
+  font-size: 14px;
+  color: #58C5A5;
+  font-weight: 600;
+}
+
+.progress-bar-wrapper {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #58C5A5, #48B885);
+  border-radius: 3px;
+  transition: width 1s ease;
+}
+
+.plan-percentage {
+  font-size: 11px;
+  color: #58C5A5;
+  font-weight: 600;
+  text-align: right;
+}
+
+.today-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.task-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.task-checkbox {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: white;
+  flex-shrink: 0;
+}
+
+.task-checkbox.completed {
+  background: #58C5A5;
+  border-color: #58C5A5;
+}
+
+.task-text {
+  color: #ECEFF4;
+}
+
+.task-text.completed {
+  text-decoration: line-through;
+  color: #8892A0;
+}
+
+/* 4️⃣ 动态通知卡 */
+.notifications-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notification-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+}
+
+.notif-icon {
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.notif-text {
+  font-size: 12px;
+  color: #ECEFF4;
+  line-height: 1.4;
 }
 
 /* 学习概览主卡片 */

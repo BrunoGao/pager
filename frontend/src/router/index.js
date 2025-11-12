@@ -6,7 +6,7 @@ import Statistics from '../views/Statistics.vue'
 import MainDashboard from '../views/DashboardEnhanced.vue'
 import SubjectPapers from '../views/PaperManagementEnhanced.vue'
 import PaperDetail from '../views/PaperDetailEnhanced.vue'
-import PaperViewer from '../views/PaperViewer.vue'
+import PaperViewer from '../views/PaperViewerEnhanced.vue'
 import MistakeReview from '../views/ReviewEnhanced.vue'
 
 const routes = [

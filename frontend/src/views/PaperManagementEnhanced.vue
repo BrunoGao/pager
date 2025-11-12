@@ -88,42 +88,173 @@
 
     <!-- 主内容区 -->
     <main class="main-content">
-      <!-- 统计信息卡片 -->
-      <div class="stats-section">
-        <div class="stats-grid">
-          <div class="stat-card">
-            <div class="stat-icon">📚</div>
-            <div class="stat-content">
-              <div class="stat-number">{{ stats.totalPapers }}</div>
-              <div class="stat-label">试卷总数</div>
+      <!-- ✅ 顶层：学习概览区 -->
+      <div class="overview-section">
+        <!-- 学科总览卡 -->
+        <div class="subject-overview-card">
+          <div class="overview-header">
+            <div class="subject-title-section">
+              <div class="subject-icon-large">{{ currentSubject.icon }}</div>
+              <div>
+                <h2 class="subject-name">{{ currentSubject.name }}</h2>
+                <p class="subject-subtitle">{{ getSubjectSubtitle() }}</p>
+              </div>
             </div>
           </div>
-          <div class="stat-card">
-            <div class="stat-icon">✅</div>
-            <div class="stat-content">
-              <div class="stat-number">{{ stats.completedPapers }}</div>
-              <div class="stat-label">已完成</div>
+
+          <div class="overview-stats-grid">
+            <div class="overview-stat">
+              <div class="stat-icon-bg">📚</div>
+              <div class="stat-info">
+                <div class="stat-number">{{ stats.totalPapers }}</div>
+                <div class="stat-label">试卷总数</div>
+              </div>
+            </div>
+            <div class="overview-stat">
+              <div class="stat-icon-bg">📈</div>
+              <div class="stat-info">
+                <div class="stat-number">{{ stats.avgScore }}%</div>
+                <div class="stat-label">平均得分</div>
+              </div>
+            </div>
+            <div class="overview-stat">
+              <div class="stat-icon-bg">🎯</div>
+              <div class="stat-info">
+                <div class="stat-number">{{ stats.avgAccuracy }}%</div>
+                <div class="stat-label">正确率</div>
+              </div>
+            </div>
+            <div class="overview-stat">
+              <div class="stat-icon-bg">⏱️</div>
+              <div class="stat-info">
+                <div class="stat-number">{{ stats.totalStudyTime }}</div>
+                <div class="stat-label">学习时长(h)</div>
+              </div>
             </div>
           </div>
-          <div class="stat-card">
-            <div class="stat-icon">⏰</div>
-            <div class="stat-content">
-              <div class="stat-number">{{ stats.pendingPapers }}</div>
-              <div class="stat-label">待处理</div>
+        </div>
+
+        <!-- 考试倒计时 + 本周目标 -->
+        <div class="side-cards">
+          <div class="exam-countdown-card" v-if="upcomingExam">
+            <div class="countdown-header">
+              <span class="countdown-icon">📅</span>
+              <span class="countdown-title">考试倒计时</span>
+            </div>
+            <div class="countdown-content">
+              <div class="exam-name">{{ upcomingExam.name }}</div>
+              <div class="days-left">
+                <span class="days-number">{{ upcomingExam.daysLeft }}</span>
+                <span class="days-unit">天</span>
+              </div>
+              <div class="exam-date">{{ upcomingExam.date }}</div>
             </div>
           </div>
-          <div class="stat-card">
-            <div class="stat-icon">📈</div>
-            <div class="stat-content">
-              <div class="stat-number">{{ stats.avgScore }}%</div>
-              <div class="stat-label">平均分数</div>
+
+          <div class="weekly-goal-card">
+            <div class="goal-header">
+              <span class="goal-icon">🎯</span>
+              <span class="goal-title">本周目标</span>
             </div>
+            <div class="goal-content">
+              <div class="goal-progress-info">
+                <span class="goal-current">{{ weeklyGoal.current }}</span>
+                <span class="goal-separator">/</span>
+                <span class="goal-target">{{ weeklyGoal.target }}题</span>
+              </div>
+              <div class="goal-progress-bar">
+                <div class="goal-progress-fill" :style="{ width: getWeeklyProgress() + '%' }"></div>
+              </div>
+              <div class="goal-percentage">{{ getWeeklyProgress() }}% 完成</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 📊 中层：统计与趋势分析 -->
+      <div class="analytics-section">
+        <div class="section-title-bar">
+          <h3 class="section-title">📊 学习分析</h3>
+          <div class="time-filter">
+            <button
+              v-for="period in ['week', 'month', 'quarter']"
+              :key="period"
+              @click="selectedPeriod = period"
+              :class="['time-btn', { active: selectedPeriod === period }]"
+            >
+              {{ period === 'week' ? '最近7天' : period === 'month' ? '最近30天' : '最近3个月' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="analytics-grid">
+          <!-- 学习趋势图 -->
+          <div class="analytics-card trend-card">
+            <h4 class="card-title">学习趋势</h4>
+            <div class="chart-container">
+              <div id="trend-chart" class="chart"></div>
+            </div>
+          </div>
+
+          <!-- 知识点掌握度雷达图 -->
+          <div class="analytics-card radar-card">
+            <h4 class="card-title">知识点掌握度</h4>
+            <div class="chart-container">
+              <div id="knowledge-radar" class="chart"></div>
+            </div>
+          </div>
+
+          <!-- 错题分布 -->
+          <div class="analytics-card mistakes-card">
+            <h4 class="card-title">错题分布</h4>
+            <div class="chart-container">
+              <div id="mistakes-chart" class="chart"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 🧠 底层：AI洞察 + 行动建议 -->
+      <div class="ai-insights-section">
+        <div class="ai-analysis-card">
+          <div class="ai-header">
+            <span class="ai-icon">🤖</span>
+            <h3 class="ai-title">AI 学习分析</h3>
+          </div>
+          <div class="ai-content">
+            <p class="ai-insight">{{ aiInsight }}</p>
+          </div>
+        </div>
+
+        <div class="quick-actions-card">
+          <h4 class="actions-title">快速入口</h4>
+          <div class="actions-grid">
+            <button @click="goToReview" class="quick-action-btn">
+              <span class="action-icon">📝</span>
+              <span class="action-text">错题复习</span>
+            </button>
+            <button @click="startPractice" class="quick-action-btn">
+              <span class="action-icon">💪</span>
+              <span class="action-text">模拟测验</span>
+            </button>
+            <button @click="showUploadDialog = true" class="quick-action-btn">
+              <span class="action-icon">📤</span>
+              <span class="action-text">上传试卷</span>
+            </button>
+            <button @click="viewProgress" class="quick-action-btn">
+              <span class="action-icon">📊</span>
+              <span class="action-text">学习报告</span>
+            </button>
           </div>
         </div>
       </div>
 
       <!-- 试卷卡片区域 -->
       <div class="papers-section">
+        <div class="section-title-bar">
+          <h3 class="section-title">📚 试卷列表</h3>
+          <span class="papers-count">共 {{ filteredPapers.length }} 份试卷</span>
+        </div>
         <!-- 网格视图 -->
         <div v-if="viewMode === 'grid'" class="papers-grid waterfall-layout">
           <div
@@ -324,6 +455,7 @@
 import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElNotification } from 'element-plus'
+import * as echarts from 'echarts'
 import api from '../services/api'
 
 const router = useRouter()
@@ -353,8 +485,206 @@ const stats = reactive({
   totalPapers: 0,
   completedPapers: 0,
   pendingPapers: 0,
-  avgScore: 0
+  avgScore: 0,
+  avgAccuracy: 85,
+  totalStudyTime: 24
 })
+
+// 新增数据
+const selectedPeriod = ref('week')
+const upcomingExam = ref({
+  name: '期中考试',
+  daysLeft: 15,
+  date: '2025年11月27日'
+})
+const weeklyGoal = ref({
+  current: 68,
+  target: 100
+})
+const aiInsight = ref('数学函数题正确率仅 60%，建议重点复习函数章节。最近学习效率较高，继续保持！')
+
+// Helper Methods
+const getSubjectSubtitle = () => {
+  const completedCount = stats.completedPapers
+  const totalCount = stats.totalPapers
+  return `已完成 ${completedCount}/${totalCount} 份试卷`
+}
+
+const getWeeklyProgress = () => {
+  return Math.min(Math.round((weeklyGoal.value.current / weeklyGoal.value.target) * 100), 100)
+}
+
+const goToReview = () => {
+  router.push('/review')
+}
+
+const startPractice = () => {
+  ElMessage.info('模拟测验功能开发中...')
+}
+
+const viewProgress = () => {
+  router.push('/statistics')
+}
+
+// Chart Initialization Methods
+const initTrendChart = () => {
+  const chartDom = document.getElementById('trend-chart')
+  if (!chartDom) return
+
+  if (window.trendChartInstance) {
+    window.trendChartInstance.dispose()
+  }
+
+  window.trendChartInstance = echarts.init(chartDom)
+
+  const option = {
+    backgroundColor: 'transparent',
+    grid: { left: '3%', right: '4%', bottom: '3%', top: '10%', containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: 'rgba(50, 50, 50, 0.9)',
+      borderColor: 'transparent',
+      textStyle: { color: '#fff' }
+    },
+    xAxis: {
+      type: 'category',
+      data: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
+      axisLine: { lineStyle: { color: 'rgba(136, 146, 160, 0.4)' } },
+      axisLabel: { color: '#8892A0', fontSize: 11 }
+    },
+    yAxis: {
+      type: 'value',
+      name: '学习时长(min)',
+      nameTextStyle: { color: '#8892A0', fontSize: 11 },
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: '#8892A0', fontSize: 11 },
+      splitLine: {
+        lineStyle: { color: 'rgba(136, 146, 160, 0.15)', type: 'dashed' }
+      }
+    },
+    series: [
+      {
+        type: 'line',
+        data: [45, 62, 58, 73, 51, 68, 75],
+        smooth: true,
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: 'rgba(88, 197, 165, 0.4)' },
+            { offset: 1, color: 'rgba(88, 197, 165, 0.05)' }
+          ])
+        },
+        lineStyle: { color: '#58C5A5', width: 2 },
+        itemStyle: { color: '#58C5A5' },
+        symbol: 'circle',
+        symbolSize: 6
+      }
+    ]
+  }
+
+  window.trendChartInstance.setOption(option)
+}
+
+const initKnowledgeRadar = () => {
+  const chartDom = document.getElementById('knowledge-radar')
+  if (!chartDom) return
+
+  if (window.knowledgeRadarInstance) {
+    window.knowledgeRadarInstance.dispose()
+  }
+
+  window.knowledgeRadarInstance = echarts.init(chartDom)
+
+  const option = {
+    backgroundColor: 'transparent',
+    radar: {
+      indicator: [
+        { name: '函数', max: 100 },
+        { name: '几何', max: 100 },
+        { name: '代数', max: 100 },
+        { name: '概率', max: 100 },
+        { name: '统计', max: 100 }
+      ],
+      shape: 'polygon',
+      splitNumber: 4,
+      name: { textStyle: { color: '#8892A0', fontSize: 11 } },
+      splitLine: { lineStyle: { color: 'rgba(136, 146, 160, 0.2)' } },
+      splitArea: {
+        show: true,
+        areaStyle: {
+          color: ['rgba(255, 255, 255, 0.05)', 'rgba(255, 255, 255, 0.02)']
+        }
+      },
+      axisLine: { lineStyle: { color: 'rgba(136, 146, 160, 0.3)' } }
+    },
+    series: [{
+      type: 'radar',
+      data: [{
+        value: [60, 82, 75, 88, 79],
+        name: '知识点掌握度',
+        areaStyle: { color: 'rgba(88, 197, 165, 0.3)' },
+        lineStyle: { color: '#58C5A5', width: 2 },
+        itemStyle: { color: '#58C5A5' }
+      }]
+    }]
+  }
+
+  window.knowledgeRadarInstance.setOption(option)
+}
+
+const initMistakesChart = () => {
+  const chartDom = document.getElementById('mistakes-chart')
+  if (!chartDom) return
+
+  if (window.mistakesChartInstance) {
+    window.mistakesChartInstance.dispose()
+  }
+
+  window.mistakesChartInstance = echarts.init(chartDom)
+
+  const option = {
+    backgroundColor: 'transparent',
+    grid: { left: '3%', right: '4%', bottom: '3%', top: '10%', containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: 'rgba(50, 50, 50, 0.9)',
+      borderColor: 'transparent',
+      textStyle: { color: '#fff' }
+    },
+    xAxis: {
+      type: 'category',
+      data: ['函数', '几何', '代数', '概率', '统计'],
+      axisLine: { lineStyle: { color: 'rgba(136, 146, 160, 0.4)' } },
+      axisLabel: { color: '#8892A0', fontSize: 11 }
+    },
+    yAxis: {
+      type: 'value',
+      name: '错题数',
+      nameTextStyle: { color: '#8892A0', fontSize: 11 },
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: '#8892A0', fontSize: 11 },
+      splitLine: {
+        lineStyle: { color: 'rgba(136, 146, 160, 0.15)', type: 'dashed' }
+      }
+    },
+    series: [{
+      type: 'bar',
+      data: [12, 5, 8, 3, 6],
+      itemStyle: {
+        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+          { offset: 0, color: '#EF4444' },
+          { offset: 1, color: '#DC2626' }
+        ]),
+        borderRadius: [4, 4, 0, 0]
+      },
+      barWidth: '50%'
+    }]
+  }
+
+  window.mistakesChartInstance.setOption(option)
+}
 
 // 计算属性
 const filteredPapers = computed(() => {
@@ -735,9 +1065,16 @@ const handleScroll = () => {
 }
 
 // 生命周期
-onMounted(() => {
-  fetchPapers()
+onMounted(async () => {
+  await fetchPapers()
   window.addEventListener('scroll', handleScroll)
+
+  // 初始化图表
+  nextTick(() => {
+    initTrendChart()
+    initKnowledgeRadar()
+    initMistakesChart()
+  })
 })
 </script>
 
@@ -1000,6 +1337,447 @@ onMounted(() => {
   max-width: 1400px;
   margin: 0 auto;
   padding: 0 20px 40px;
+}
+
+/* ========== 顶层：学习概览区 ========== */
+.overview-section {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 20px;
+  margin-bottom: 32px;
+}
+
+.subject-overview-card {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 20px;
+  padding: 28px;
+  transition: all 0.3s ease;
+}
+
+.subject-overview-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.15);
+}
+
+.overview-header {
+  margin-bottom: 24px;
+}
+
+.subject-title-section {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.subject-icon-large {
+  font-size: 48px;
+  width: 80px;
+  height: 80px;
+  background: linear-gradient(135deg, rgba(88, 197, 165, 0.15), rgba(72, 184, 133, 0.15));
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.subject-name {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  color: #1e293b;
+  line-height: 1.2;
+}
+
+.subject-subtitle {
+  margin: 6px 0 0 0;
+  font-size: 14px;
+  color: #64748b;
+}
+
+.overview-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+.overview-stat {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  background: rgba(248, 250, 252, 0.6);
+  border-radius: 12px;
+  transition: all 0.3s ease;
+}
+
+.overview-stat:hover {
+  background: rgba(248, 250, 252, 1);
+  transform: translateX(4px);
+}
+
+.stat-icon-bg {
+  font-size: 24px;
+  width: 48px;
+  height: 48px;
+  background: linear-gradient(135deg, rgba(88, 197, 165, 0.2), rgba(72, 184, 133, 0.2));
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.stat-info {
+  flex: 1;
+}
+
+.overview-stat .stat-number {
+  font-size: 24px;
+  font-weight: 700;
+  color: #1e293b;
+  margin-bottom: 2px;
+  display: block;
+}
+
+.overview-stat .stat-label {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+/* 侧边卡片 */
+.side-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.exam-countdown-card,
+.weekly-goal-card {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 16px;
+  padding: 20px;
+  transition: all 0.3s ease;
+}
+
+.exam-countdown-card:hover,
+.weekly-goal-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.15);
+}
+
+.countdown-header,
+.goal-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+}
+
+.countdown-icon,
+.goal-icon {
+  font-size: 18px;
+}
+
+.countdown-title,
+.goal-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.countdown-content {
+  text-align: center;
+}
+
+.exam-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1e293b;
+  margin-bottom: 12px;
+}
+
+.days-left {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.days-number {
+  font-size: 48px;
+  font-weight: 700;
+  color: #EF4444;
+  line-height: 1;
+}
+
+.days-unit {
+  font-size: 18px;
+  font-weight: 600;
+  color: #EF4444;
+}
+
+.exam-date {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.goal-content {
+  text-align: center;
+}
+
+.goal-progress-info {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.goal-current {
+  font-size: 32px;
+  font-weight: 700;
+  color: #58C5A5;
+}
+
+.goal-separator {
+  font-size: 20px;
+  color: #94a3b8;
+}
+
+.goal-target {
+  font-size: 16px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.goal-progress-bar {
+  height: 8px;
+  background: rgba(0, 0, 0, 0.05);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.goal-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #58C5A5, #48B885);
+  border-radius: 4px;
+  transition: width 0.6s ease;
+}
+
+.goal-percentage {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+/* ========== 中层：统计与趋势分析 ========== */
+.analytics-section {
+  margin-bottom: 32px;
+}
+
+.section-title-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.section-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: #1e293b;
+  margin: 0;
+}
+
+.time-filter {
+  display: flex;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.5);
+  padding: 4px;
+  border-radius: 10px;
+}
+
+.time-btn {
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #64748b;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.time-btn:hover {
+  color: #1e293b;
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.time-btn.active {
+  color: white;
+  background: linear-gradient(135deg, #58C5A5, #48B885);
+  box-shadow: 0 2px 8px rgba(88, 197, 165, 0.3);
+}
+
+.analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+
+.analytics-card {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 16px;
+  padding: 20px;
+  transition: all 0.3s ease;
+}
+
+.analytics-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.15);
+}
+
+.analytics-card .card-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1e293b;
+  margin: 0 0 16px 0;
+}
+
+.chart-container {
+  width: 100%;
+  height: 240px;
+}
+
+.chart {
+  width: 100%;
+  height: 100%;
+}
+
+/* ========== 底层：AI洞察 + 快速入口 ========== */
+.ai-insights-section {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 20px;
+  margin-bottom: 32px;
+}
+
+.ai-analysis-card,
+.quick-actions-card {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 16px;
+  padding: 24px;
+  transition: all 0.3s ease;
+}
+
+.ai-analysis-card:hover,
+.quick-actions-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.15);
+}
+
+.ai-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.ai-icon {
+  font-size: 24px;
+}
+
+.ai-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #1e293b;
+  margin: 0;
+}
+
+.ai-content {
+  background: linear-gradient(135deg, rgba(88, 197, 165, 0.08), rgba(72, 184, 133, 0.08));
+  border-left: 4px solid #58C5A5;
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.ai-insight {
+  font-size: 14px;
+  line-height: 1.6;
+  color: #475569;
+  margin: 0;
+}
+
+.actions-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1e293b;
+  margin: 0 0 16px 0;
+}
+
+.actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.quick-action-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 12px;
+  background: linear-gradient(135deg, rgba(88, 197, 165, 0.1), rgba(72, 184, 133, 0.1));
+  border: 1px solid rgba(88, 197, 165, 0.2);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.quick-action-btn:hover {
+  background: linear-gradient(135deg, rgba(88, 197, 165, 0.2), rgba(72, 184, 133, 0.2));
+  border-color: rgba(88, 197, 165, 0.4);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(88, 197, 165, 0.2);
+}
+
+.action-icon {
+  font-size: 28px;
+}
+
+.action-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+/* 试卷列表区域标题 */
+.papers-section .section-title-bar {
+  background: rgba(255, 255, 255, 0.6);
+  backdrop-filter: blur(10px);
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin-bottom: 20px;
+}
+
+.papers-count {
+  font-size: 14px;
+  color: #64748b;
+  font-weight: 500;
 }
 
 /* 统计卡片 */
@@ -1680,6 +2458,14 @@ onMounted(() => {
   .papers-grid.waterfall-layout {
     column-count: 3;
   }
+
+  .analytics-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .overview-stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 @media (max-width: 768px) {
@@ -1744,6 +2530,34 @@ onMounted(() => {
   .fab-text {
     display: none;
   }
+
+  /* 新增响应式样式 */
+  .overview-section,
+  .ai-insights-section {
+    grid-template-columns: 1fr;
+  }
+
+  .overview-stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .analytics-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .actions-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .subject-icon-large {
+    width: 64px;
+    height: 64px;
+    font-size: 36px;
+  }
+
+  .subject-name {
+    font-size: 24px;
+  }
 }
 
 @media (max-width: 480px) {
@@ -1766,6 +2580,37 @@ onMounted(() => {
 
   .filter-select {
     width: 100%;
+  }
+
+  /* 新增小屏幕响应式样式 */
+  .overview-stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .actions-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .subject-icon-large {
+    width: 56px;
+    height: 56px;
+    font-size: 32px;
+  }
+
+  .subject-name {
+    font-size: 20px;
+  }
+
+  .days-number {
+    font-size: 36px;
+  }
+
+  .goal-current {
+    font-size: 28px;
+  }
+
+  .chart-container {
+    height: 200px;
   }
 }
 </style>
