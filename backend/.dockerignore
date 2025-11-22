@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Git
+.git/
+.gitignore
+
+# Logs
+*.log
+backend.log*
+*.pid
+
+# Development files
+test_*.py
+*_test.py
+*.bak
+*.bak2
+
+# Documentation
+*.md
+!README.md
+
+# Temporary files
+tmp/
+temp/
+test_results/

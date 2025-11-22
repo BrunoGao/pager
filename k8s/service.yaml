@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: pager-backend
+  namespace: learn
+  labels:
+    app: pager-backend
+    component: api
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8888
+      targetPort: 8888
+      protocol: TCP
+      name: http
+  selector:
+    app: pager-backend
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pager-frontend
+  namespace: learn
+  labels:
+    app: pager-frontend
+    component: web
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 80
+      protocol: TCP
+      name: http
+  selector:
+    app: pager-frontend

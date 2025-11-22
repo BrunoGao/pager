@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pager-config
+  namespace: learn
+data:
+  # Database configuration
+  DATABASE_URL: postgresql://postgres:postgres@pager-postgres:5432/wordmaster
+
+  # JWT configuration
+  ACCESS_TOKEN_EXPIRE_MINUTES: "30"
+
+  # AI Model configuration
+  AI_MODEL: google/gemini-3-pro-preview
+  USE_CLAUDE_PARSER: "true"
+
+  # Application configuration
+  ENVIRONMENT: production
+  LOG_LEVEL: INFO

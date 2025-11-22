@@ -1,0 +1,51 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: pager-backend
+  namespace: learn
+  labels:
+    app: pager-backend
+    prometheus: kube-prometheus
+spec:
+  selector:
+    matchLabels:
+      app: pager-backend
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: pager-frontend
+  namespace: learn
+  labels:
+    app: pager-frontend
+    prometheus: kube-prometheus
+spec:
+  selector:
+    matchLabels:
+      app: pager-frontend
+  endpoints:
+    - port: http
+      interval: 30s
+      scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: pager-postgres
+  namespace: learn
+  labels:
+    app: pager-postgres
+    prometheus: kube-prometheus
+spec:
+  selector:
+    matchLabels:
+      app: pager-postgres
+  endpoints:
+    - port: postgres
+      interval: 30s
+      scrapeTimeout: 10s

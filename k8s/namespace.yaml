@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: learn
+  labels:
+    name: learn
+    env: production
+    app: pager
+    monitoring: enabled
